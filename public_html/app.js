@@ -276,18 +276,8 @@ const ACT = {
     toast("📍 " + addr.city + " " + addr.pin);
   },
   "pay-sel": el => { S.co.pay = el.dataset.v; save(); render(); },
-  "place-order": () => {
-    const o = placeOrder(S.co.pay);
-    go("#/order/" + o.id + "?new=1");
-    toast("🎉 " + t("order_ok_t") + " — " + o.id);
-  },
+  "place-order": () => toast("Online checkout is unavailable.", "bad"),
 
-  /* orders */
-  "sim-next": el => {
-    const o = S.orders.find(x => x.id === el.dataset.id); if (!o) return;
-    o.status = Math.min(5, (o.status || 1) + 1); save(); render();
-    toast("▶ " + t(["st1", "st2", "st3", "st4", "st5"][o.status - 1]));
-  },
   "invoice": el => {
     const o = S.orders.find(x => x.id === el.dataset.id); if (!o) return;
     downloadText("FixitDrive-Invoice-" + o.id + ".html", invoiceHTML(o));
