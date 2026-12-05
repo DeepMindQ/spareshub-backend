@@ -158,7 +158,7 @@ CREATE TABLE IF NOT EXISTS orders (
   remote_fee DECIMAL(10,2) NOT NULL DEFAULT 0,
   total DECIMAL(10,2) NOT NULL DEFAULT 0,
   coupon_code VARCHAR(40),
-  payment_method VARCHAR(20) NOT NULL DEFAULT 'cod',
+  payment_method VARCHAR(20) NOT NULL DEFAULT 'razorpay',
   payment_status VARCHAR(20) NOT NULL DEFAULT 'pending',
   razorpay_order_id VARCHAR(60),
   razorpay_payment_id VARCHAR(60),
