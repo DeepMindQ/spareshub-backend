@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0A1220">
+<title>Fixit Drive — India's Most Trustworthy Car Parts Marketplace</title>
+<meta name="description" content="Fixit Drive: pure marketplace for car spare parts. Genuine OEM, OES and certified refurbished parts from 40+ verified sellers across Delhi NCR, Mumbai, Pune, Chennai and Bengaluru. Guaranteed fitment, transparent A/B/C grading, condition-wise returns. Demo prototype built on discovery AMD-2026-1029.">
+<meta property="og:title" content="Fixit Drive — Car Parts Marketplace">
+<meta property="og:description" content="The correct part. The first time. Genuine + OES + certified refurbished parts with guaranteed fitment.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230A1220'/%3E%3Cpath d='M6.5 18.5a9.5 9.5 0 0 1 19 0' fill='none' stroke='%23FF6B1A' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='19' r='3' fill='%23FF6B1A'/%3E%3Cpath d='M16 22v5.5' stroke='%23FF6B1A' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles-x.css?v=6">
+</head>
+<body>
+<div class="splash" id="splash" aria-hidden="true">
+  <div class="splash-in">
+    <svg class="splash-mark" viewBox="0 0 32 32"><path d="M6.5 18.5a9.5 9.5 0 0 1 19 0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="19" r="3" fill="currentColor"/><path d="M16 22v5.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+    <span class="splash-name">FIXIT<b>DRIVE</b></span>
+    <span class="splash-bar"><i></i></span>
+  </div>
+</div>
+<a class="skip-link" href="#view">Skip to content</a>
+
+<!-- demo ribbon -->
+<div class="demo-ribbon" id="demoRibbon">
+  <svg viewBox="0 0 24 24" class="ic ic-14"><path d="M12 9v4m0 3h.01M10.3 3.9 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <span data-i18n="demo_note">Demo prototype — sample data only, no real transactions</span>
+  <span class="rib-ref">AMD-2026-1029 · v4.1</span>
+  <button class="ribbon-close" data-action="ribbon-off" aria-label="Dismiss">✕</button>
+</div>
+
+<!-- utility topbar -->
+<div class="utop">
+  <div class="utop-in">
+    <div class="utop-l">
+      <div class="utop-ticker" id="utopTicker">
+        <svg viewBox="0 0 24 24" class="ic ic-14 tick-ic" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2Z" fill="currentColor"/></svg>
+        <span class="utop-promise" id="utopPromo">Guaranteed fitment or full refund</span>
+      </div>
+    </div>
+    <div class="utop-r">
+      <a href="#/support" data-i18n="top_support">Support</a>
+      <a href="#/orders" data-i18n="top_track">Track order</a>
+      <a href="#/seller" class="utop-sell" data-i18n="top_sell">Sell on Fixit Drive</a>
+      <span class="utop-div"></span>
+      <div class="lang-switch" id="langSwitch" role="group" aria-label="Language">
+        <button data-action="set-lang" data-lang="en" class="on">EN</button><i></i>
+        <button data-action="set-lang" data-lang="hi">हिंदी</button><i></i>
+        <button data-action="set-lang" data-lang="mr">मराठी</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- main header -->
+<header class="topbar" id="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="#/home" aria-label="Fixit Drive home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><path d="M6.5 18.5a9.5 9.5 0 0 1 19 0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="19" r="3" fill="currentColor"/><path d="M16 22v5.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+      </span>
+      <span class="brand-txt">FIXIT<b>DRIVE</b><small data-i18n="brand_short">Trusted parts marketplace</small></span>
+    </a>
+
+    <div class="searchbar" id="searchbar" role="search">
+      <svg viewBox="0 0 24 24" class="ic ic-18"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m20 20-3.8-3.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <input id="q" type="text" autocomplete="off" data-i18n-ph="search_ph" placeholder="Search 1.2 lakh+ parts by name or OEM number" aria-label="Search parts">
+      <button class="btn btn-acc btn-sm search-btn" data-action="search" aria-label="Search">
+        <svg viewBox="0 0 24 24" class="ic ic-16"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.8-3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <div class="search-sug" id="searchSug" hidden></div>
+    </div>
+
+    <nav class="topnav" aria-label="Primary">
+      <button class="loc-chip" id="locChip" data-action="pin-modal" title="Delivery location">
+        <svg viewBox="0 0 24 24" class="ic ic-16"><path d="M12 21s-7-5.1-7-11a7 7 0 0 1 14 0c0 5.9-7 11-7 11Z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="10" r="2.5" fill="currentColor"/></svg>
+        <span><em data-i18n="deliver_to">Deliver to</em><b id="locCity">Pune 411001</b></span>
+      </button>
+      <a href="#/garage" class="nav-ico" id="navGarage" title="My Garage">
+        <svg viewBox="0 0 24 24" class="ic ic-20"><path d="M3 13.5 5 6.8A2 2 0 0 1 6.9 5.4h10.2a2 2 0 0 1 1.9 1.4l2 6.7M3 13.5h18M3 13.5V19h3m12 0H3m18-5.5V19m-15-3h2m10.5 0h-2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7.5" cy="16" r="1" fill="currentColor"/><circle cx="16.5" cy="16" r="1" fill="currentColor"/></svg>
+        <span id="navGarageLbl" data-i18n="nav_garage">My Garage</span>
+      </a>
+      <a href="#/orders" class="nav-ico" title="Orders">
+        <svg viewBox="0 0 24 24" class="ic ic-20"><path d="M6 2h12v6a6 6 0 0 1-12 0V2Zm0 4H3a3 3 0 0 0 3 4m12-4h3a3 3 0 0 1-3 4M10 14h4v3h-4z M8 17h8v4H8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        <span id="navOrdersLbl" data-i18n="nav_orders">Orders</span>
+      </a>
+      <a href="#/wishlist" class="nav-ico" id="navWish" title="Wishlist">
+        <span class="badge-wrap">
+          <svg viewBox="0 0 24 24" class="ic ic-20"><path d="M12 20s-7.5-4.6-9.3-9A5.2 5.2 0 0 1 12 6.5 5.2 5.2 0 0 1 21.3 11c-1.8 4.4-9.3 9-9.3 9Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <b class="cart-count" id="wishCount" hidden>0</b>
+        </span>
+        <span id="navWishLbl" data-i18n="nav_wishlist">Wishlist</span>
+      </a>
+      <a href="#/cart" class="nav-ico nav-cart" title="Cart">
+        <span class="badge-wrap">
+          <svg viewBox="0 0 24 24" class="ic ic-20"><path d="M4 5h2l2.2 10.4a2 2 0 0 0 2 1.6h7.2a2 2 0 0 0 2-1.6L20.6 9H7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="20" r="1.4" fill="currentColor"/><circle cx="17.5" cy="20" r="1.4" fill="currentColor"/></svg>
+          <b class="cart-count" id="cartCount" hidden>0</b>
+        </span>
+        <span id="navCartLbl" data-i18n="nav_cart">Cart</span>
+      </a>
+      <div class="role-switch" id="roleSwitch">
+        <button class="role-btn" data-action="role-menu" id="roleBtn" aria-haspopup="true" aria-expanded="false">
+          <svg viewBox="0 0 24 24" class="ic ic-16"><path d="M3 12h4l2.5-6 4 12 2.5-6h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span id="roleLbl">Buyer view</span>
+          <svg viewBox="0 0 24 24" class="ic ic-12 chev"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="role-menu" id="roleMenu" hidden>
+          <button data-action="set-role" data-role="buyer"><b>Buyer</b><small data-i18n="role_buyer">browse &amp; buy as a car owner</small></button>
+          <button data-action="set-role" data-role="garage"><b data-i18n="role_garage">Garage / B2B</b><small data-i18n="ws_sub">Dedicated B2B workspace</small></button>
+          <button data-action="set-role" data-role="seller"><b data-i18n="role_seller">Seller portal</b><small data-i18n="sl_sub">Listings, orders &amp; payouts</small></button>
+          <button data-action="set-role" data-role="admin"><b data-i18n="role_admin">Admin console</b><small data-i18n="ad_daily">Founder's daily summary</small></button>
+        </div>
+      </div>
+    </nav>
+  </div>
+  <!-- category strip -->
+  <div class="catnav-wrap"><div class="catnav" id="catNav"></div></div>
+</header>
+
+<main id="view" class="view" tabindex="-1"></main>
+
+<!-- footer -->
+<footer class="foot">
+  <div class="foot-in">
+    <div class="foot-brand">
+      <span class="brand-mark light"><svg viewBox="0 0 32 32"><path d="M6.5 18.5a9.5 9.5 0 0 1 19 0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="19" r="3" fill="currentColor"/><path d="M16 22v5.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></span>
+      <p class="foot-tag" data-i18n="hero_t2">The correct part. The first time.</p>
+      <p class="foot-note" data-i18n="footer_note">Fixit Drive is a pure marketplace (Q002). Sellers own all stock (Q051). Private limited entity (Q328). Serving Delhi NCR, Mumbai, Pune, Chennai and Bengaluru (Q120).</p>
+      <div class="foot-pay">
+        <span>UPI</span><span>VISA</span><span>Mastercard</span><span>RuPay</span><span data-i18n="pm_nb">Net banking</span>
+      </div>
+    </div>
+    <div class="foot-col"><h4 data-i18n="footer_shop">Shop</h4><a href="#/search" data-i18n="h_cat">Shop by category</a><a href="#/search?cat=brakes">Brakes</a><a href="#/search?cat=filters">Filters</a><a href="#/search?cat=lubricants">Oils &amp; fluids</a><a href="#/search?cat=ev">EV parts</a><a href="#/search?sort=deal" data-i18n="h_deals">Deals of the day</a></div>
+    <div class="foot-col"><h4 data-i18n="footer_partners">Partners</h4><a href="#/seller" data-i18n="role_seller">Seller portal</a><a href="#/workspace" data-i18n="ws_title">Garage workspace</a><a href="#/trust" data-i18n="tr_insp_t">Inspection &amp; grading</a><a href="#/admin" data-i18n="role_admin">Admin console</a></div>
+    <div class="foot-col"><h4 data-i18n="footer_company">Company</h4><a href="#/trust" data-i18n="tr_title">Why trust Fixit Drive</a><a href="#/policy/returns" data-i18n="pol_returns">Returns policy</a><a href="#/policy/warranty" data-i18n="pol_warranty">Warranty policy</a><a href="#/policy/privacy" data-i18n="pol_privacy">Privacy notice</a><a href="#/rfq" data-i18n="rfq_t">Request a part</a></div>
+    <div class="foot-col"><h4 data-i18n="footer_help">Help</h4><a href="#/support" data-i18n="sp_title">Help &amp; support</a><a href="#/orders" data-i18n="nav_orders">Orders</a><a href="#/garage" data-i18n="nav_garage">My Garage</a><a href="#/compare" data-i18n="nav_compare">Compare</a></div>
+  </div>
+  <div class="foot-base">
+    <span>© 2026 Fixit Drive — demo prototype for the Automotive Marketplace discovery (client: Fixit drive, Vinod Singh). Sample data; not a live store.</span>
+    <span data-i18n="grievance">Grievance officer — details published as per legal review (Q417)</span>
+  </div>
+</footer>
+
+<div class="toast-wrap" id="toasts" aria-live="polite"></div>
+<div class="modal-root" id="modalRoot"></div>
+<div class="cmp-tray" id="cmpTray" hidden></div>
+<div class="scroll-progress" id="scrollProg"></div>
+
+<!-- chat widget -->
+<div class="chat-wrap">
+  <div class="chat-panel" id="chatPanel" hidden role="dialog" aria-label="Chat support">
+    <div class="ch-head">
+      <span class="ch-ava"><svg viewBox="0 0 24 24" class="ic ic-14"><path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4.5 20a7.5 7.5 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+      <span class="ch-t"><b>Fixit Drive Support</b><small><i class="dot"></i> <span data-i18n="sp_sla">First response within 2 hours</span></small></span>
+      <button class="ch-x" data-action="chat-toggle" aria-label="Close chat">✕</button>
+    </div>
+    <div class="ch-body" id="chatBody"></div>
+    <div class="ch-quick">
+      <button data-action="chat-quick" data-q="Track my order">Track my order</button>
+      <button data-action="chat-quick" data-q="Fitment help">Fitment help</button>
+      <button data-action="chat-quick" data-q="Any coupons?">Coupons</button>
+      <button data-action="chat-quick" data-q="Talk to a human">Talk to a human</button>
+    </div>
+    <div class="ch-in">
+      <input id="chatIn" type="text" placeholder="Type your message…" autocomplete="off">
+      <button class="ch-send" data-action="chat-send" aria-label="Send message"><svg viewBox="0 0 24 24" class="ic ic-18"><path d="M4 12 20 4l-3.4 16-4.2-5.4L4 12Zm8.4 2.6L20 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+  </div>
+  <button class="chat-fab" id="chatFab" data-action="chat-toggle" aria-label="Chat support">
+    <svg class="ic-b" viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4 4v-4H6a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+    <svg class="ic-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
+</div>
+
+<button class="to-top" id="toTop" data-action="go-top" aria-label="Back to top">
+  <svg viewBox="0 0 28 28" class="ring"><circle class="ring-bg" cx="14" cy="14" r="12"/><circle class="ring-fg" cx="14" cy="14" r="12"/></svg>
+  <svg viewBox="0 0 24 24" class="ic ic-14 arrow"><path d="M12 19V5m0 0L6 11m12-6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</button>
+
+<script src="data.js?v=6"></script>
+<script src="core.js?v=6"></script>
+<script src="views.js?v=6"></script>
+<script src="views2.js?v=6"></script>
+<script src="views3.js?v=6"></script>
+<script src="app.js?v=6"></script>
+<script src="guard.js?v=6"></script>
+<script src="api.js?v=6"></script>
+</body>
+</html>

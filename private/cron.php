@@ -1,0 +1,42 @@
+<?php
+/* Fixit Drive — cron tasks (run hourly from cPanel > Cron Jobs):
+     /usr/local/bin/php /home/CPUSER/private/cron.php
+   1. Cancels online orders stuck unpaid > 60 min (stock restored).
+   2. Purges expired OTP codes.
+   3. Marks old 'shipped' orders delivered after 7 days (optional). */
+declare(strict_types=1);
+require __DIR__ . '/bootstrap.php';
+
+$pdo = db();
+$now = now_utc();
+
+/* 1. expire stale unpaid online orders */
+$cutoff = gmdate('Y-m-d H:i:s', time() - 3600);
+$st = $pdo->prepare("SELECT id, order_no FROM orders
+                     WHERE payment_method <> 'cod' AND payment_status = 'pending'
+                       AND order_status = 'placed' AND created_at < ?");
+$st->execute([$cutoff]);
+$expired = 0;
+foreach ($st->fetchAll() as $o) {
+    $pdo->beginTransaction();
+    try {
+        $items = $pdo->prepare('SELECT part_id, seller_id, cond, qty FROM order_items WHERE order_id = ?');
+        $items->execute([$o['id']]);
+        foreach ($items->fetchAll() as $it) {
+            $pdo->prepare('UPDATE offers SET stock = stock + ? WHERE part_id = ? AND seller_id = ? AND cond = ?')
+                ->execute([$it['qty'], $it['part_id'], $it['seller_id'], $it['cond']]);
+        }
+        $pdo->prepare("UPDATE orders SET order_status = 'cancelled', payment_status = 'failed', updated_at = ? WHERE id = ?")->execute([$now, $o['id']]);
+        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
+            ->execute([$o['id'], 'cancelled', 'Auto-cancelled: payment not completed in 60 minutes', $now]);
+        $pdo->commit(); $expired++;
+    } catch (Throwable $e) { $pdo->rollBack(); }
+}
+echo "expired unpaid orders: $expired\n";
+
+/* 2. purge OTPs */
+$cutoff2 = gmdate('Y-m-d H:i:s', time() - 86400);
+$n = $pdo->exec('DELETE FROM otp_codes WHERE expires_at < ?');
+echo "old otp codes purged: $n\n";
+
+echo "cron done at $now\n";
