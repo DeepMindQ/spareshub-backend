@@ -14,6 +14,7 @@ require SH_PRV . '/api/catalog.php';
 require SH_PRV . '/api/auth.php';
 require SH_PRV . '/api/orders.php';
 require SH_PRV . '/api/admin.php';
+require SH_PRV . '/api/workspace.php';
 
 cors();
 
@@ -37,6 +38,7 @@ if (!$seg) json_out(['ok' => true, 'name' => 'Fixit Drive API', 'version' => '1.
 
 try {
     switch (true) {
+        case $a === 'workspace' && $b !== '' && count($seg) === 2: api_workspace($b); break;
         /* public catalog */
         case $route === 'bootstrap' && $method === 'GET':     api_bootstrap(); break;
         case $route === 'categories' && $method === 'GET':    /* handled by bootstrap */ api_bootstrap(); break;
