@@ -81,6 +81,32 @@ with tempfile.TemporaryDirectory() as temp:
         published = call("bootstrap")["catalog"]["parts"][0]["offers"]
         assert len(published)==1 and published[0]["price"]==571.25 and published[0]["stock"]==5
         assert published[0]["seller"]==overview(dealers[0])["application"]["seller_id"]
+        item = overview(dealers[0])["inventory"][0]["id"]
+        def stock_action(action, key, quantity=0, token=None, expected=200):
+            return call("workspace/inventory", {"offer_id":item,"action":action,"request_id":key,"quantity":quantity}, token or dealers[0],expected)
+        # An outstanding customer reservation has already reduced available units.
+        db.execute("UPDATE offers SET stock=stock-2 WHERE id=?", (item,))
+        db.commit()
+        stock_action("replenish","a"*32,3)
+        stock_action("replenish","a"*32,3)
+        assert overview(dealers[0])["inventory"][0]["stock"] == 6
+        stock_action("replenish","a"*32,2,expected=409)
+        stock_action("pause","b"*32,token=dealers[1],expected=404)
+        stock_action("pause","b"*32)
+        assert call("bootstrap")["catalog"]["parts"][0]["offers"][0]["stock"] == 0
+        call("cart/validate",{"items":[{"pid":"P1","seller":published[0]["seller"],"cond":"OEM","qty":1}]},expected=409)
+        stock_action("resume","c"*32)
+        assert call("bootstrap")["catalog"]["parts"][0]["offers"][0]["stock"] == 6
+        change = call("workspace/request_price",{"offer_id":item,"price":"544.50"},dealers[0])["id"]
+        assert call("bootstrap")["catalog"]["parts"][0]["offers"][0]["price"] == 571.25
+        call("workspace/review_change",{"id":change,"decision":"approved"},staff)
+        assert call("bootstrap")["catalog"]["parts"][0]["offers"][0]["price"] == 544.5
+        request = call("workspace/request_master",{"part_name":"Brake pad alternative","oem":"OEM-1","fitment":"Vehicle A"},dealers[0])["id"]
+        call("workspace/review_change",{"id":request,"decision":"approved","linked_part":"missing"},staff,422)
+        call("workspace/review_change",{"id":request,"decision":"approved","linked_part":"P1"},staff)
+        assert not overview(dealers[1])["changes"]
+        assert any(row["linked_part"]=="P1" for row in overview(dealers[0])["changes"])
+        print("PASS: reserved stock, additive replenishment and retry, dealer isolation, pause/resume, cart validation, reviewed pricing and master-part linking")
         call("workspace/access",{"role":"dispatch","id":leader,"active":"1"},owner)
         assert "queue" in overview(staff) and "reviews" not in overview(staff)
         call("workspace/listing_review",{"id":listing,"decision":"approved"},staff,403)
@@ -108,6 +134,14 @@ with tempfile.TemporaryDirectory() as temp:
                 owner_page.locator('form[data-op="listing_review"] button[value="approved"]').click()
                 owner_page.locator('form[data-op="listing_review"]').wait_for(state="detached")
                 assert any(o["price"]==812 for o in call("bootstrap")["catalog"]["parts"][0]["offers"])
+                dealer_page.reload()
+                inventory = dealer_page.locator('form[data-op="inventory"]').filter(has=dealer_page.locator('[name="quantity"]'))
+                inventory.locator('[name="quantity"]').fill("2")
+                inventory.get_by_role("button").click()
+                dealer_page.get_by_text("9 available",exact=False).wait_for()
+                dealer_page.get_by_role("button",name="Pause sales").click()
+                dealer_page.get_by_role("button",name="Resume sales").wait_for()
+                assert any(o["price"]==812 and o["stock"]==0 for o in call("bootstrap")["catalog"]["parts"][0]["offers"])
                 assert dealer_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 browser.close()
                 print("PASS: isolated mobile browser sessions submit and approve a second dealer offer")
