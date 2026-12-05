@@ -6,6 +6,7 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.error import HTTPError
@@ -59,11 +60,61 @@ def exercise(url):
     call("admin/orders", token=dispatch, expected=401)
 
 
+def browser_check(host):
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as runner:
+        browser = runner.chromium.launch(channel="chrome", args=["--no-sandbox"])
+        page = browser.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto("http://" + host + "/admin/#/employees")
+        page.locator("#liEmail").fill("owner@test.invalid")
+        page.locator("#liPass").fill("fixture-password-123")
+        page.locator("#lgBtn").click()
+        form = page.locator("#newEmployee")
+        form.locator("[name=name]").fill("Warehouse")
+        form.locator("[name=email]").fill("warehouse@test.invalid")
+        form.locator("[name=password]").fill("fixture-password-123")
+        form.locator("[name=role]").select_option("dispatch")
+        form.locator("button").click()
+        page.get_by_role("cell", name="warehouse@test.invalid").wait_for()
+        page.locator("[data-r=returns]").click()
+        page.locator("#returnStatus").wait_for()
+        page.locator("#btnLogout").click()
+        page.locator("#liEmail").fill("warehouse@test.invalid")
+        page.locator("#liPass").fill("fixture-password-123")
+        page.locator("#lgBtn").click()
+        page.locator("#oq").fill("FD-03")
+        page.locator("#oGo").click()
+        page.locator("button[data-view='FD-03']").click()
+        for seller in ["s1","s2"]:
+            parcel = page.locator(f"form[data-dispatch='{seller}']")
+            parcel.locator("[name=courier]").fill("Parcel Co")
+            parcel.locator("[name=tracking_no]").fill("BROWSER-" + seller)
+            parcel.locator("button").click()
+            page.locator(".modal").get_by_text("BROWSER-" + seller, exact=False).first.wait_for()
+        assert not page.locator("[data-r=employees]").count()
+        assert not errors, errors
+        browser.close()
+        print("Owner and dispatch browser journeys passed")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         app = Path(tmp)
         shutil.copytree(ROOT / "private", app / "private")
         shutil.copytree(ROOT / "public_html/api", app / "public_html/api")
+        shutil.copytree(ROOT / "public_html/admin", app / "public_html/admin")
+        router = app / "router.php"
+        router.write_text("""<?php
+$path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+if (str_starts_with($path, '/api/') && $path !== '/api/index.php') {
+    $_SERVER['SCRIPT_NAME'] = '/api/index.php';
+    require __DIR__.'/public_html/api/index.php';
+    return true;
+}
+return false;
+""")
         config = app / "private/config.php"
         config.rename(config.with_name("defaults.php"))
         config.write_text("<?php $c=require __DIR__.'/defaults.php'; $c['db']['driver']='sqlite'; "
@@ -76,7 +127,7 @@ def main():
             for name, role in [("owner", "admin"), ("buyer", "customer")]:
                 db.execute("INSERT INTO users (name,email,role,password_hash) VALUES (?,?,?,?)",
                            (name, name + "@test.invalid", role, hashed))
-            for oid, status in [(1, "paid"), (2, "pending")]:
+            for oid, status in [(1, "paid"), (2, "pending"), (3, "paid")]:
                 db.execute("INSERT INTO orders (id,order_no,user_id,payment_method,payment_status) VALUES (?,?,2,'razorpay',?)",
                            (oid, "FD-0" + str(oid), status))
                 for seller in ["s1", "s2"]:
@@ -85,7 +136,7 @@ def main():
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         host = "127.0.0.1:" + str(port)
-        proc = subprocess.Popen(["php", "-S", host, "-t", str(app / "public_html")], env=dict(os.environ, TEST_DB=dbfile))
+        proc = subprocess.Popen(["php", "-S", host, "-t", str(app / "public_html"), str(router)], env=dict(os.environ, TEST_DB=dbfile))
         try:
             for _ in range(80):
                 try:
@@ -95,6 +146,8 @@ def main():
                     time.sleep(.05)
             exercise("http://" + host + "/api/index.php?r=")
             print("Admin operations integration checks passed")
+            if "--browser" in sys.argv:
+                browser_check(host)
         finally:
             proc.terminate()
             proc.wait()

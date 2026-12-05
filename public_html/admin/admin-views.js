@@ -183,7 +183,7 @@ async function viewOrders() {
       <input id="oto" type="date" value="${esc(ORD_F.to)}" title="${esc(t("to"))}" style="width:140px">
       <button class="btn" id="oGo">${esc(t("apply"))}</button>
       <button class="btn ghost" id="oRst">${esc(t("reset"))}</button>
-      <button class="btn ghost" id="oCsv">${esc(t("export_csv"))}</button>
+      <button class="btn ghost" id="oCsv" ${ME.role === "admin" ? "" : "hidden"}>${esc(t("export_csv"))}</button>
     </div>
     <div class="tbl-wrap"><table><thead><tr>
       <th>${esc(t("order"))}</th><th>${esc(t("customer"))}</th><th class="hide-sm">${esc(t("items"))}</th>
@@ -196,7 +196,7 @@ async function viewOrders() {
       <td><b>${inr(o.total)}</b></td>
       <td><span class="pill ${esc(o.payment_status)}">${esc(payT(o.payment_status))}</span><br><span class="pill ${o.pay === "razorpay" ? "rzp" : "cod"}">${esc(pmT(o.pay))}</span></td>
       <td><span class="pill ${esc(o.status_label)}">${esc(stT(o.status_label))}</span></td>
-      <td class="hide-sm">${o.courier ? `<span class="hint">${esc(o.courier)}<br>${esc(o.tracking_no || "")}</span>` : `<span class="hint">${esc(t("no_tracking"))}</span>`}</td>
+      <td class="hide-sm">${o.shipments?.length ? o.shipments.map(s => `<div class="hint">${esc(s.seller_id)} · ${esc(s.courier)} · ${esc(s.tracking_no)}</div>`).join("") : o.courier ? `<span class="hint">${esc(o.courier)}<br>${esc(o.tracking_no || "")}</span>` : `<span class="hint">${esc(t("no_tracking"))}</span>`}</td>
       <td><button class="btn ghost sm" data-view="${esc(o.id)}">${esc(t("view"))}</button></td>
     </tr>`).join("") || `<tr><td colspan="8" class="hint">${esc(t("no_data"))}</td></tr>`}
     </tbody></table></div>
@@ -466,7 +466,7 @@ async function viewProducts() {
       </select>
       <button class="btn" id="pGo">${esc(t("apply"))}</button>
       <div class="sp"></div>
-      <button class="btn ghost" id="pCsv">${esc(t("export_csv"))}</button>
+      <button class="btn ghost" id="pCsv" ${ME.role === "admin" ? "" : "hidden"}>${esc(t("export_csv"))}</button>
       <button class="btn" id="pNew">+ ${esc(t("new_product"))}</button>
     </div>
     <div id="bulkBar" style="display:none;margin:0 0 10px">

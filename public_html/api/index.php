@@ -78,6 +78,7 @@ try {
         case $route === 'returns' && $method === 'POST':      api_return_request(); break;
 
         /* admin */
+        case $route === 'admin/returns': api_admin_returns(); break;
         case $route === 'admin/employees': api_admin_employees(); break;
         case $a === 'admin' && $b === 'dispatch' && ctype_digit($c): api_admin_dispatch((int)$c); break;
         case $route === 'admin/stats':                        api_admin_stats(); break;

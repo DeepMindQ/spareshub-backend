@@ -594,3 +594,23 @@ function api_admin_imgs(): void {
     sort($codes, SORT_STRING);
     ok_out(['imgs' => array_values(array_unique($codes))]);
 }
+
+/* Case register shared with the dealer return workflow. */
+function api_admin_returns(): void {
+    require_method('GET');
+    require_admin('finance', 'support');
+    [$page, $per, $offset] = page_params();
+    $args = [];
+    $where = '';
+    $status = qp('status');
+    if ($status !== '') {
+        if (!in_array($status, ['requested','approved','received','refunded','rejected','closed'], true)) fail('invalid_status', 422);
+        $where = ' WHERE status = ?';
+        $args[] = $status;
+    }
+    $pdo = db();
+    $total = (int)qval($pdo, 'SELECT COUNT(*) FROM dealer_returns' . $where, $args);
+    $query = $pdo->prepare("SELECT id,order_no,seller_id,part_name,qty,amount,kind,reason,status,refund FROM dealer_returns $where ORDER BY id DESC LIMIT $per OFFSET $offset");
+    $query->execute($args);
+    ok_out(['cases' => $query->fetchAll(), 'page' => $page, 'pages' => max(1,(int)ceil($total/$per))]);
+}

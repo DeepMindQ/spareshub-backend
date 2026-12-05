@@ -334,3 +334,22 @@ async function viewLog() {
 }
 function tAction(a) { const k = "a_" + a; const v = (I18N[LANG] && I18N[LANG][k]) || I18N.en[k]; return v || a.replace(/_/g, " "); }
 function tEntity(e) { const k = "ent_" + e; const v = (I18N[LANG] && I18N[LANG][k]) || I18N.en[k]; return v || e || ""; }
+
+async function viewAdminReturns(status = "", page = 1) {
+  const data = await api("/admin/returns?" + new URLSearchParams({status, page}));
+  const statuses = ["requested","approved","received","refunded","rejected","closed"];
+  const refundLabel = {en: "Refund recorded by dealer", hi: "डीलर द्वारा दर्ज रिफंड", mr: "विक्रेत्याने नोंदवलेला परतावा"}[LANG];
+  $("#main").innerHTML = `<div class="card panel"><label>${esc(t("status"))}
+    <select id="returnStatus"><option value="">${esc(t("all"))}</option>
+    ${statuses.map(s => `<option value="${s}" ${s === status ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
+    <div class="tbl-wrap"><table><thead><tr><th>${esc(t("order"))}</th><th>${esc(t("items"))}</th><th>${esc(t("nav_sellers"))}</th>
+    <th>${esc(t("status"))}</th><th>${esc(t("detail"))}</th><th>${esc(refundLabel)}</th></tr></thead><tbody>
+    ${data.cases.map(c => `<tr><td><button class="btn ghost sm" data-case-order="${esc(c.order_no)}">${esc(c.order_no)}</button></td>
+      <td>${esc(c.part_name)} × ${Number(c.qty)}</td><td>${esc(c.seller_id)}</td><td>${esc(c.kind)} · ${esc(c.status)}</td>
+      <td>${esc(c.reason)}</td><td>${c.refund == null ? "—" : inr(c.refund)}</td></tr>`).join("") || `<tr><td colspan="6">${esc(t("no_data"))}</td></tr>`}
+    </tbody></table></div>${pagerHtml(data.page,data.pages)}</div>`;
+  $("#returnStatus").onchange = e => viewAdminReturns(e.target.value);
+  $("#pgPrev").onclick = () => viewAdminReturns(status, page - 1);
+  $("#pgNext").onclick = () => viewAdminReturns(status, page + 1);
+  $$("[data-case-order]").forEach(button => button.onclick = () => openOrderModal(button.dataset.caseOrder));
+}
