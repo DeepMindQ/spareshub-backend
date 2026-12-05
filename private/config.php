@@ -69,6 +69,18 @@ $cfg = [
   'admin_email'        => 'admin@fixitdrive.local',
   'admin_seed_password'=> 'Fixit@12345',
 
+  /* ---- Seeded DEMO DEALER account (dealer portal login) ----
+     Attached to seller id s3 (Pune Genuine Parts Co.) by seed.php.
+     CHANGE THE PASSWORD after first login (Dealer > Store > Password). */
+  'dealer_email'        => 'dealer@fixitdrive.local',
+  'dealer_seed_password'=> 'Dealer@12345',
+
+  /* ---- Marketplace payout economics (dealer settlements) ---
+     commission_pct : platform commission on the seller's gross
+     gateway_fee_pct: payment-gateway fee on prepaid (online) orders */
+  'commission_pct' => 12.0,
+  'gateway_fee_pct' => 2.0,
+
   /* ---- One-time seeding token ------------------------------
      Visit  /api/seed?token=...  once after upload, then CHANGE this. */
   'seed_token' => 'CHANGE_ME_SEED_TOKEN',

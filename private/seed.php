@@ -40,6 +40,22 @@ if ($driver === 'mysql') $upgrades = [
 foreach ($upgrades as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
 echo "[1b] v2 columns ensured (users.is_blocked, orders.courier/tracking_no)\n";
 
+/* ---- self-upgrade: v3 dealer login columns (sellers.email/password_hash) ---- */
+$up3 = $driver === 'mysql' ? [
+    'ALTER TABLE sellers ADD COLUMN email VARCHAR(190) NULL',
+    'ALTER TABLE sellers ADD COLUMN password_hash VARCHAR(255) NULL',
+] : [
+    'ALTER TABLE sellers ADD COLUMN email TEXT',
+    'ALTER TABLE sellers ADD COLUMN password_hash TEXT',
+];
+foreach ($up3 as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
+/* unique index on email (duplicates from older data would break it -> best effort) */
+try {
+    if ($driver === 'mysql') $pdo->exec('ALTER TABLE sellers ADD UNIQUE KEY idx_sellers_email (email)');
+    else $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sellers_email ON sellers(email)');
+} catch (Throwable $e) { /* index already exists or dup emails present */ }
+echo "[1c] v3 columns ensured (sellers.email/password_hash — dealer portal login)\n";
+
 $seedFile = __DIR__ . '/seed.json';
 if (!is_file($seedFile)) { echo "ERROR: seed.json not found\n"; exit(1); }
 $seed = json_decode(file_get_contents($seedFile), true);
@@ -116,6 +132,20 @@ if (!$chk->fetch()) {
 } else {
     $pdo->prepare("UPDATE users SET role = 'admin', is_active = 1 WHERE email = ?")->execute([$email]);
     echo "[8] admin already exists (role ensured): $email\n";
+}
+
+/* ---- v3: demo dealer login on seller s3 (dealer portal) ---- */
+$dEmail = strtolower((string)($cfg['dealer_email'] ?? 'dealer@fixitdrive.local'));
+$dPass  = (string)($cfg['dealer_seed_password'] ?? 'Dealer@12345');
+if ($dEmail !== '' && $dPass !== '') {
+    /* move the dealer login to whoever owns the email (keeps it unique), then attach to s3 */
+    $chk = $pdo->prepare('SELECT id FROM sellers WHERE email = ? AND id <> ?'); $chk->execute([$dEmail, 's3']);
+    $other = $chk->fetchColumn();
+    if ($other) $pdo->prepare('UPDATE sellers SET email = NULL, password_hash = NULL WHERE id = ?')->execute([$other]);
+    $pdo->prepare('UPDATE sellers SET email = ?, password_hash = ? WHERE id = ?')
+        ->execute([$dEmail, password_hash($dPass, PASSWORD_DEFAULT), 's3']);
+    $nm = $pdo->prepare('SELECT name FROM sellers WHERE id = ?'); $nm->execute(['s3']);
+    echo '[9] dealer login on s3 (' . ($nm->fetchColumn() ?: 'n/a') . ") — email: $dEmail  password: $dPass  (CHANGE IT after first login)\n";
 }
 
 setting_set('seeded_at', now_utc());

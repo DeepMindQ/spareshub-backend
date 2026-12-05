@@ -44,7 +44,9 @@ CREATE TABLE IF NOT EXISTS sellers (
   since_year INT,
   resp INT,
   plan VARCHAR(30),
-  spec VARCHAR(255)
+  spec VARCHAR(255),
+  email VARCHAR(190) UNIQUE,
+  password_hash VARCHAR(255)
 );
 
 CREATE TABLE IF NOT EXISTS car_brands (

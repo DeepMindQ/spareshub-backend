@@ -20,16 +20,17 @@ spareshub-godaddy/
 │   ├── img/              product images
 │   ├── api/              REST API (single entry, .htaccess router)
 │   ├── admin/            admin console (yourdomain.com/admin/)
+│   ├── dealer/           dealer portal (yourdomain.com/dealer/)
 │   ├── api.js            storefront ↔ API bridge (live mode)
 │   └── guard.js          brand-dropdown safety net
 ├── private/              ← upload NEXT TO public_html (same level), never web-accessible
-│   ├── config.php        ← EDIT: database, secrets, Razorpay keys
+│   ├── config.php        ← EDIT: database, secrets, Razorpay keys, dealer login
 │   ├── bootstrap.php     core library (db, auth, pricing)
 │   ├── schema.mysql.sql  database structure
 │   ├── seed.php          imports catalog (127 parts, 175 models, 15 sellers)
 │   ├── seed.json         catalog data
 │   ├── cron.php          hourly housekeeping
-│   └── api/              endpoint modules
+│   └── api/              endpoint modules (catalog, auth, orders, admin, dealer)
 └── README-DEPLOY.md      this file
 ```
 
@@ -90,10 +91,13 @@ Either:
   ```
 
 You should see counts: 18 categories, 15 sellers, 21 car brands, 175 models,
-127 parts, 293 offers, 580 fitment rows, 3 coupons — plus the seeded admin login.
+127 parts, 293 offers, 580 fitment rows, 3 coupons — plus the seeded admin login
+**and the seeded demo dealer login** (seller s3 — Pune Genuine Parts Co.).
 The seeder also applies the **v2 schema upgrade** (users.is_blocked,
-orders.courier/tracking_no, admin_log) automatically — safe to re-run on an
-existing install.
+orders.courier/tracking_no, admin_log) and the **v3 upgrade**
+(sellers.email/password_hash — dealer portal logins) automatically — safe to
+re-run on an existing install. Manual migration SQL: `private/upgrade-v2.sql`,
+`private/upgrade-v3.sql`.
 
 **Then change `seed_token` in config.php** (prevents re-running).
 
@@ -124,6 +128,10 @@ real orders exist.
 - Open `https://yourdomain.com/admin/` → sign in with the seeded admin
   (email + password printed by the seeder) → your order appears on the dashboard.
   **Change the admin password immediately** (top-right → Password).
+- Open `https://yourdomain.com/dealer/` → sign in with the seeded demo dealer
+  (`dealer@fixitdrive.local` / `Dealer@12345`) → the order appears under
+  **Orders → awaiting acceptance** → Accept → Ship with courier + tracking.
+  **Change the dealer password immediately** (Store → Change password).
 
 ## Step 8 — Real payments (Razorpay)
 
@@ -234,7 +242,36 @@ Sign in at `https://yourdomain.com/admin/`. UI language: EN / हिंदी / 
   sellers, coupons, customers, settings).
 
 An upgrade SQL for manual phpMyAdmin migration is at `private/upgrade-v2.sql`
-(only needed if you do NOT re-run seed.php after uploading this version).
+and `private/upgrade-v3.sql` (only needed if you do NOT re-run seed.php after
+uploading this version).
+
+## Daily operations (Dealer portal v3)
+
+Sign in at `https://yourdomain.com/dealer/`. UI language: EN / हिंदी / मराठी.
+Each seller/dealer sees ONLY their own data — offers, order lines, settlements
+(separate seller-scope tokens; dealer logins cannot reach admin or customer APIs).
+
+- **Dashboard** — revenue / orders / AOV KPIs for 7/30/90-day windows with deltas,
+  revenue + orders chart (SVG), category mix, best sellers, action centre
+  (orders to accept, to ship, low stock) and a payout snapshot.
+- **Listings** — all the dealer's offers with thumbnails, condition chips,
+  "cheapest / market lowest" comparison, low-stock colouring; edit price /
+  stock / ETA / pre-order inline, add a listing via part search, delete a listing.
+- **Orders** — only orders containing the dealer's items with "my value" per
+  order; accept within the SLA (single-seller orders auto-confirm), dispatch
+  with courier + tracking number (multi-seller orders get a dispatch event),
+  print a tax invoice for the dealer's own items.
+- **Payouts** — computed settlements: gross − commission (default 12%) −
+  gateway fee (2% on prepaid) = net, released T+7 days after delivery;
+  processing / in-transit / paid states, expected payout dates, CSV export.
+- **Store** — profile (name, city, business type, specialisation), plan badge,
+  rating/return stats, password change.
+
+Dealer economics live in `private/config.php` (`commission_pct`,
+`gateway_fee_pct`); a row with the same key in the `settings` table overrides
+the config value. To give a REAL seller a login: Admin → Sellers → add the
+seller, then set `sellers.email` + `sellers.password_hash` (or reuse the
+seeder pattern).
 
 ## Security notes
 

@@ -56,6 +56,33 @@ Authentication: send `Authorization: Bearer <token>` (from OTP verify / login).
 | GET | `/admin/coupons` · POST `/admin/coupons` | list / create-or-update |
 | GET | `/admin/customers` | customers with order counts and spend |
 
+## Dealer portal (seller scope)
+
+Authentication is separate from customers/admins: `POST /dealer/login`
+`{email, password}` (accounts live in the `sellers` table) returns a token with
+claims `{sid, scope:'dealer'}`. Dealer tokens work ONLY on `/dealer/*` routes —
+they are rejected by `/me` and `/admin/*`; customer/admin tokens are rejected
+by `/dealer/*`.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/dealer/login` | `{email, password}` → `{token, dealer}` |
+| GET | `/dealer/me` 🔑 | profile (name, city, type, rating, plan, verified…) |
+| GET | `/dealer/stats` 🔑 | rev30 + delta, orders30, aov, pending_accept, to_ship, low stock, payout snapshot |
+| GET | `/dealer/series?days=30` 🔑 | daily revenue/orders series + category mix + top parts (dealer's items only) |
+| GET | `/dealer/offers` 🔑 | own listings with `lowest_price` / `cheapest` flags |
+| POST | `/dealer/offers` 🔑 | upsert `{part_id, cond, price, stock, eta, preorder?}` (cond must be offered for the part) |
+| DELETE | `/dealer/offers/{id}` 🔑 | remove own listing |
+| GET | `/dealer/parts?q=` 🔑 | part search for "add listing" (id, name, oem, conds, mrp) |
+| GET | `/dealer/orders?status=&q=&page=` 🔑 | orders containing own items: `my_items`, `my_gross`, `needs_accept`, `can_ship`, `multi_seller` |
+| POST | `/dealer/order_action` 🔑 | `{oid, action:'accept'}` → event + auto-confirm for single-seller orders; `{oid, action:'ship', courier, tracking}` → courier/tracking stored, single-seller orders become `shipped` |
+| GET | `/dealer/payouts` 🔑 | computed settlements: gross − commission (`commission_pct`, default 12%) − gateway fee (`gateway_fee_pct`, 2% prepaid only) = net, released T+7 after delivery |
+| GET | `/dealer/export?type=settlements` 🔑 | settlements CSV (UTF-8 BOM) |
+| PUT | `/dealer/profile` 🔑 | `{name?, city?, type?, spec?}` |
+| POST | `/dealer/password` 🔑 | `{current, new}` (min 8 chars) |
+
+🔑 = requires dealer Bearer token.
+
 ## Pricing model (server-side, mirrors the storefront)
 
 ```
@@ -76,4 +103,5 @@ Every transition is appended to `order_events` (visible in Admin → order view)
 
 `unauthorized` `forbidden` `invalid_phone` `too_many_otp` `otp_expired` `otp_wrong`
 `invalid_coupon` `coupon_min_order` `out_of_stock` `part_unavailable`
-`payments_not_configured` `bad_signature`
+`payments_not_configured` `bad_signature` `bad_credentials` `not_your_order`
+`already_accepted` `already_shipped` `courier_required` `cond_not_offered`

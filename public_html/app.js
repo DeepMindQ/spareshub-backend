@@ -322,10 +322,65 @@ const ACT = {
     toast("🔔 " + t("rfq_sent_t"));
   },
 
-  /* seller */
+  /* seller (dealer hub) */
   "seller-tab": el => { S.sellerTab = el.dataset.tab; save(); render(); },
-  "sl-accept": el => { toast("✓ " + t("accept_sl") + " — " + t("print_lbl") + ""); el.closest(".accept-card").style.opacity = .45; },
-  "sl-restock": () => { toast("＋ " + t("sl_stock") + " — 24h " + t("loading")); },
+  "sl-q": el => { S.sellerQ = el.value.trim(); save(); render(); },
+  "sl-cond": el => { S.sellerCond = el.value; save(); render(); },
+  "sl-sort": el => { S.sellerSort = el.value; save(); render(); },
+  "sl-accept": el => {
+    toast("✓ " + t("accept_sl") + " — " + t("print_lbl"));
+    const c = el.closest(".dh-acc, .accept-card"); if (c) c.style.opacity = .45;
+  },
+  "sl-accept-o": el => {
+    const o = S.orders.find(x => x.id === el.dataset.oid);
+    if (o) { o.status = Math.max(o.status || 1, 2); save(); }
+    toast("✓ " + t("accept_sl") + " — " + t("print_lbl")); render();
+  },
+  "sl-restock": el => {
+    const p = partById(el.dataset.id);
+    const of = p && p.offers.find(x => x.seller === "s3" && x.cond === el.dataset.cond);
+    if (of) { of.stock += 10; save(); }
+    toast("＋ " + t("dh_restock") + " — 24h " + t("loading")); render();
+  },
+  "sl-edit": el => {
+    const p = partById(el.dataset.id);
+    const of = p && p.offers.find(x => x.seller === "s3" && x.cond === el.dataset.cond);
+    if (!of) return;
+    modal(`<h3>✎ ${t("dh_edit")}</h3>
+      <p class="pcard-note"><b>${esc(p.name)}</b> · ${esc(condLabel(of.cond))} · ${esc(p.oem)}</p>
+      <label class="co-lab"><span>${t("sl_price")} (₹)</span><input id="sePrice" type="number" min="1" value="${of.price}"></label>
+      <div style="display:flex;gap:10px">
+        <label class="co-lab" style="flex:1"><span>${t("sl_stock")}</span><input id="seStock" type="number" min="0" value="${of.stock}"></label>
+        <label class="co-lab" style="flex:1"><span>${t("dh_eta")} (${t("days")})</span><input id="seEta" type="number" min="0" max="30" value="${of.eta}"></label>
+      </div>
+      <button class="btn btn-acc btn-block" data-action="sl-save-edit" data-id="${p.id}" data-cond="${of.cond}">${t("save_btn")}</button>`, "modal-sm");
+  },
+  "sl-save-edit": el => {
+    const p = partById(el.dataset.id);
+    const of = p && p.offers.find(x => x.seller === "s3" && x.cond === el.dataset.cond);
+    if (of) {
+      const price = +$("#sePrice").value, stock = +$("#seStock").value, eta = +$("#seEta").value;
+      if (price > 0) of.price = price;
+      if (stock >= 0) of.stock = stock;
+      if (eta >= 0) of.eta = eta;
+      save();
+    }
+    closeModal(); toast("✓ " + t("dh_saved_ok")); render();
+  },
+  "sl-ship": el => {
+    modal(`<h3>📦 ${t("dh_ship_act")} · ${esc(el.dataset.oid)}</h3>
+      <label class="co-lab"><span>${t("dh_courier")}</span><input id="shCourier" placeholder="Delhivery / BlueDart / DTDC…" list="dhCouriers">
+        <datalist id="dhCouriers"><option>Delhivery</option><option>BlueDart</option><option>DTDC</option><option>Ecom Express</option></datalist></label>
+      <label class="co-lab"><span>${t("dh_tracking")}</span><input id="shTrack" class="mono" placeholder="AWB123456789"></label>
+      <button class="btn btn-acc btn-block" data-action="sl-ship-save" data-oid="${esc(el.dataset.oid)}">${t("dh_ship_save")}</button>`, "modal-sm");
+  },
+  "sl-ship-save": el => {
+    const o = S.orders.find(x => x.id === el.dataset.oid);
+    const courier = $("#shCourier").value.trim(), tracking = $("#shTrack").value.trim();
+    if (!courier || !tracking) { toast("✍️ " + t("dh_courier") + " + " + t("dh_tracking"), "bad"); return; }
+    if (o) { o.ship = { courier, tracking }; o.status = Math.max(o.status || 1, 3); save(); }
+    closeModal(); toast("📦 " + t("dh_ship_ok")); render();
+  },
   "sl-add": () => {
     modal(`<h3>＋ ${t("sl_add_listing")}</h3>
       <p class="pcard-note">Mandatory data before a listing goes live (PRD-101): photos · dimensions &amp; weight · OEM number · warranty · return policy · country of origin.</p>

@@ -14,6 +14,7 @@ require SH_PRV . '/api/catalog.php';
 require SH_PRV . '/api/auth.php';
 require SH_PRV . '/api/orders.php';
 require SH_PRV . '/api/admin.php';
+require SH_PRV . '/api/dealer.php';
 
 cors();
 
@@ -89,6 +90,22 @@ try {
         case $route === 'admin/log':                          api_admin_log(); break;
         case $route === 'admin/export':                       api_admin_export(); break;
         case $route === 'admin/imgs':                         api_admin_imgs(); break;
+
+        /* dealer portal (seller-scope tokens: {sid, scope:'dealer'}) */
+        case $route === 'dealer/login' && $method === 'POST': api_dealer_login(); break;
+        case $route === 'dealer/me' && $method === 'GET':     api_dealer_me(); break;
+        case $route === 'dealer/stats':                       api_dealer_stats(); break;
+        case $route === 'dealer/series':                      api_dealer_series(); break;
+        case $route === 'dealer/offers' && $method === 'GET': api_dealer_offers(); break;
+        case $route === 'dealer/offers' && $method === 'POST': api_dealer_offer_save(); break;
+        case $a === 'dealer' && $b === 'offers' && $c !== '' && $method === 'DELETE': api_dealer_offer_delete($c); break;
+        case $route === 'dealer/parts':                       api_dealer_parts(); break;
+        case $route === 'dealer/orders' && $method === 'GET': api_dealer_orders(); break;
+        case $route === 'dealer/order_action' && $method === 'POST': api_dealer_order_action(); break;
+        case $route === 'dealer/payouts':                     api_dealer_payouts(); break;
+        case $route === 'dealer/export':                      api_dealer_export(); break;
+        case $route === 'dealer/profile':                     api_dealer_profile_update(); break;
+        case $route === 'dealer/password' && $method === 'POST': api_dealer_password(); break;
 
         default: fail('not_found', 404);
     }

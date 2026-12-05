@@ -33,79 +33,260 @@ function donut(segs) {
 }
 
 /* ---------------- SELLER CENTER ---------------- */
+/* ---------------- DEALER HUB (seller center v2) ---------------- */
+function dhOffers() {
+  const rows = [];
+  DB.parts.forEach(p => p.offers.forEach(o => { if (o.seller === "s3") rows.push({ p, o }); }));
+  return rows;
+}
+function dhLowest(p, cond) {
+  return Math.min(...p.offers.filter(x => x.cond === cond).map(x => x.price));
+}
+function dhSeries() {   // deterministic 14-day revenue/orders demo series
+  const rev = [], ords = [];
+  for (let i = 13; i >= 0; i--) {
+    const wk = i % 7 < 2 ? 0.82 : 1.06;                      // weekend dip
+    rev.push(Math.round((3200 + (hashInt("s3r" + i) % 6200)) * wk));
+    ords.push(2 + hashInt("s3o" + i) % 5);
+  }
+  return { rev, ords };
+}
+function dhAreaChart(rev) {
+  const w = 620, h = 190, pl = 44, pr = 16, pt = 12, pb = 24;
+  const max = Math.max(...rev) * 1.12, iw = w - pl - pr, ih = h - pt - pb;
+  const pts = rev.map((v, i) => [pl + i * iw / (rev.length - 1), pt + ih - (v / max) * ih]);
+  const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+  const area = line + ` L ${pts[pts.length - 1][0].toFixed(1)},${pt + ih} L ${pts[0][0].toFixed(1)},${pt + ih} Z`;
+  const grid = [0, .5, 1].map(f => {
+    const y = pt + ih - f * ih;
+    return `<line x1="${pl}" y1="${y}" x2="${w - pr}" y2="${y}" stroke="#EDF1F7"/>` +
+      `<text x="${pl - 7}" y="${y + 4}" font-size="10.5" fill="#8896AE" text-anchor="end">${f === 0 ? "0" : "₹" + Math.round(max * f / 1000) + "k"}</text>`;
+  }).join("");
+  const lbl = pts.map((p, i) => i % 3 === 0 ? `<text x="${p[0]}" y="${h - 7}" font-size="10.5" fill="#8896AE" text-anchor="middle">D-${13 - i}</text>` : "").join("");
+  return `<svg class="dh-chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <defs><linearGradient id="dhg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF6B1A" stop-opacity=".22"/><stop offset="1" stop-color="#FF6B1A" stop-opacity="0"/></linearGradient></defs>
+    ${grid}<path d="${area}" fill="url(#dhg)"/>
+    <path d="${line}" fill="none" stroke="var(--acc)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+    ${pts.map((p, i) => i === pts.length - 1 ? `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4" fill="#fff" stroke="var(--acc)" stroke-width="2.4"/>` : "").join("")}
+    ${lbl}</svg>`;
+}
+const DH_ICON = {
+  dash: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+  list: '<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5M12 21v-8"/>',
+  ord: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/>',
+  settle: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+  ads: '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1Z"/><path d="M15 8a5 5 0 0 1 0 8M18.5 5.5a9 9 0 0 1 0 13"/>',
+  sub: '<path d="M6 3h12l3 6-9 12L3 9Z"/><path d="M3 9h18M9 3l3 6 3-6M12 21 9 9M12 21l3-12"/>',
+};
 VIEWS.seller = function () {
   const tab = S.sellerTab || "dash";
-  const ME = sellerById("s3"); // demo seller = Pune Genuine Parts Co.
-  const myListings = DB.parts.filter(p => p.offers.some(o => o.seller === "s3"));
-  const nav = [["dash", t("sl_nav_dash")], ["list", t("sl_nav_list")], ["ord", t("sl_nav_ord")], ["settle", t("sl_nav_settle")], ["sub", t("sl_nav_sub")], ["ads", t("sl_nav_ads")]];
-  return `<div class="wrap portal-page">
-    <div class="pp-head rv">
-      <div><span class="sec-kick">${t("sl_sub")}</span><h1>${t("sl_title")} — ${esc(ME.name)}</h1>
-      <p class="pp-meta">${esc(ME.type)} · ${esc(ME.city)} · ${t("sub_cur")}: <b class="plan-badge">${t("sub_pro")}</b> · ⏱ ${t("accept_sl")}: <b>24 ${t("hrs")}</b></p></div>
-      <div class="pp-acts"><a class="btn btn-ghost btn-sm" href="#/support">${t("sub_b3")}</a></div>
+  const ME = sellerById("s3"); // demo dealer = Pune Genuine Parts Co.
+  const mine = dhOffers();
+  const low = mine.filter(x => x.o.stock <= 5);
+  const myOrders = S.orders.filter(o => o.items.some(it => it.seller === "s3"))
+    .map(o => ({ o, its: o.items.filter(it => it.seller === "s3") }));
+  const pend = myOrders.filter(x => x.o.status === 1).length + 2;   // +2 demo queue
+  const ser = dhSeries();
+  const rev30 = ser.rev.reduce((a, b) => a + b, 0) * 2 + 184600;
+  const ord30 = ser.ords.reduce((a, b) => a + b, 0) * 2 + 38;
+  const nav = [["dash", "sl_nav_dash"], ["list", "sl_nav_list"], ["ord", "sl_nav_ord"], ["settle", "sl_nav_settle"], ["ads", "sl_nav_ads"], ["sub", "sl_nav_sub"]];
+
+  /* listings toolbar state */
+  const q = (S.sellerQ || "").toLowerCase();
+  const cond = S.sellerCond || "";
+  const sort = S.sellerSort || "name";
+  let rows = mine.filter(x => !q || (x.p.name + " " + x.p.oem + " " + x.p.id).toLowerCase().includes(q));
+  if (cond) rows = rows.filter(x => x.o.cond === cond);
+  rows = rows.slice().sort((a, b) => sort === "price" ? a.o.price - b.o.price : sort === "stock" ? a.o.stock - b.o.stock : a.p.name.localeCompare(b.p.name));
+
+  return `<div class="wrap dh-page">
+    <div class="dh-head rv">
+      <div class="dh-id">
+        <span class="dh-av">${esc(ME.name.split(" ").map(w => w[0]).join("").slice(0, 2))}</span>
+        <div>
+          <span class="sec-kick">${t("dh_hub")} · ${esc(ME.type)}</span>
+          <h1>${esc(ME.name)} ${ME.verified ? '<i class="vbadge" title="Verified">✓</i>' : ""}</h1>
+          <div class="dh-meta">${stars(ME.rating)} <b>${ME.rating}</b> · ${esc(ME.city)} · ${t("dh_since")} ${ME.since} · <span class="plan-badge">${esc(ME.plan)}</span> · <span class="dh-ret">${t("returns_lbl")}: ${ME.ret}%</span></div>
+        </div>
+      </div>
+      <div class="dh-head-acts">
+        <div class="dh-sla"><span>${t("dh_sla")}</span><b>24 ${t("hrs")}</b><em>${pend} ${t("dh_accept").toLowerCase()}</em></div>
+        <a class="btn btn-ghost btn-sm" href="#/support">${t("sub_b3")}</a>
+      </div>
     </div>
-    <div class="pp-nav rv">${nav.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-action="seller-tab" data-tab="${k}">${l}</button>`).join("")}</div>
+
+    <div class="dh-shell rv" style="--d:60ms">
+      <aside class="dh-side">
+        ${nav.map(([k, key]) => `<button class="${tab === k ? "on" : ""}" data-action="seller-tab" data-tab="${k}">
+          <svg viewBox="0 0 24 24">${DH_ICON[k]}</svg><span>${t(key)}</span>
+          ${k === "ord" && pend ? `<i class="dh-cnt hot">${pend}</i>` : ""}
+          ${k === "list" && low.length ? `<i class="dh-cnt">${low.length}</i>` : ""}
+        </button>`).join("")}
+        <div class="dh-side-note">
+          <b>🔒 T+7 · 12%</b>
+          <span>${t("settle_note").split(";")[0]}.</span>
+          <a href="#/support">${t("sub_b3")} →</a>
+        </div>
+      </aside>
+      <div class="dh-main">
 
     ${tab === "dash" ? `
-    <div class="kpi-grid rv">
-      <div class="kpi"><span>${t("sl_kpi_listings")}</span><b>${myListings.length}</b><em>↗ +3 ${t("days")}</em></div>
-      <div class="kpi"><span>${t("sl_kpi_accept")}</span><b>2</b><em>⏱ 18 ${t("hrs")} ${t("left") || ""}</em></div>
-      <div class="kpi"><span>${t("sl_kpi_rev")}</span><b>${fmt(184600)}</b><em>↗ 12%</em></div>
-      <div class="kpi"><span>${t("sl_kpi_rating")}</span><b>${ME.rating} ★</b><em>${t("f_delivery")}: 98%</em></div>
+    <div class="dh-kpis">
+      <div class="dh-kpi"><span>${t("dh_rev30")}</span><b>${fmt(rev30)}</b><em class="up">▲ 12%</em></div>
+      <div class="dh-kpi"><span>${t("dh_ord30")}</span><b>${ord30}</b><em class="up">▲ 9%</em></div>
+      <div class="dh-kpi"><span>${t("dh_aov")}</span><b>${fmt(rev30 / ord30)}</b><em>↗ 3%</em></div>
+      <div class="dh-kpi"><span>${t("dh_accept")}</span><b class="hot">${pend}</b><em>⏱ 24 ${t("hrs")}</em></div>
+      <div class="dh-kpi"><span>${t("sl_kpi_listings")}</span><b>${mine.length}</b><em>${low.length} ${t("sl_low").toLowerCase()}</em></div>
+      <div class="dh-kpi"><span>${t("dh_next_pay")}</span><b class="ok">${fmt(42800)}</b><em>T+7 · 24 Nov</em></div>
     </div>
-    <div class="portal-grid">
-      <div class="pcard-x rv"><h3>${t("ad_rev")}</h3>${svgLine(DB.admin.revenue)}<div class="lc-leg"><span><i class="lg1"></i>GMV (₹L)</span><span><i class="lg2"></i>Revenue (₹L)</span></div></div>
-      <div class="pcard-x rv" style="--d:80ms"><h3>${t("price_watch")}</h3>
-        <table class="mini-tbl"><thead><tr><th>${t("f_cat")}</th><th>${t("sl_price")}</th><th>↓ ${t("sort_price_l")}</th></tr></thead><tbody>
-        ${myListings.slice(0, 5).map(p => { const mine = p.offers.find(o => o.seller === "s3"); const cheap = p.offers[0]; return `<tr><td>${esc(p.name.slice(0, 26))}</td><td>${fmt(mine.price)}</td><td class="${cheap.seller === "s3" ? "txt-ok" : "txt-warn"}">${fmt(cheap.price)}</td></tr>`; }).join("")}
+    <div class="dh-grid2">
+      <div class="dh-card">
+        <h3>${t("dh_rev_chart")}</h3>
+        ${dhAreaChart(ser.rev)}
+      </div>
+      <div class="dh-card">
+        <h3>${t("dh_cat_mix")}</h3>
+        ${donut([["Brakes", 34], ["Filters", 26], ["Engine", 18], ["Electrical", 12], ["Other", 10]].map(([k, v]) => ({ k, v })))}
+      </div>
+    </div>
+    <div class="dh-card">
+      <div class="px-head"><h3>${t("dh_pending_q")}</h3><button class="btn btn-ghost btn-xs" data-action="seller-tab" data-tab="ord">${t("my_orders")} →</button></div>
+      <div class="dh-accept">
+        <div class="dh-acc"><div><b>FDX-20876</b><span>Front Brake Pad Set ×1 · ${fmt(1240)}</span><em>⏱ SLA 18 ${t("hrs")} ${t("dh_left")}</em></div>
+          <div class="ac-acts"><button class="btn btn-acc btn-sm" data-action="sl-accept">✓ ${t("accept_sl")}</button><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Support will reassign with your consent (Q059)">${t("sp_ticket")}</button></div></div>
+        <div class="dh-acc"><div><b>FDX-20871</b><span>Engine Oil Filter ×1 + Motul 5W-30 ×1 · ${fmt(3235)}</span><em>⏱ SLA 21 ${t("hrs")} ${t("dh_left")}</em></div>
+          <div class="ac-acts"><button class="btn btn-acc btn-sm" data-action="sl-accept">✓ ${t("accept_sl")}</button><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Label ready to print (Q264)">🖨 ${t("print_lbl")}</button></div></div>
+      </div>
+    </div>
+    <div class="dh-grid2">
+      <div class="dh-card">
+        <div class="px-head"><h3>${t("dh_low_tbl")}</h3><button class="btn btn-ghost btn-xs" data-action="seller-tab" data-tab="list">${t("sl_nav_list")} →</button></div>
+        <table class="mini-tbl"><thead><tr><th>${t("f_cat")}</th><th>${t("dh_cond")}</th><th>${t("sl_stock")}</th><th></th></tr></thead><tbody>
+          ${low.slice(0, 5).map(x => `<tr><td><div class="cell-part"><img src="img/${x.p.img}.jpg" alt=""><div><b>${esc(x.p.name.slice(0, 30))}</b><span>${esc(x.p.oem)}</span></div></div></td>
+            <td><span class="chip ${condCls(x.o.cond)}">${esc(condLabel(x.o.cond))}</span></td>
+            <td class="txt-warn"><b>${x.o.stock}</b></td>
+            <td><button class="btn btn-ghost btn-xs" data-action="sl-restock" data-id="${x.p.id}" data-cond="${x.o.cond}">＋ ${t("sl_stock")}</button></td></tr>`).join("") || `<tr><td colspan="4" class="hint">✓ ${t("dh_all_ok")}</td></tr>`}
+        </tbody></table>
+      </div>
+      <div class="dh-card">
+        <h3>${t("price_watch")}</h3>
+        <table class="mini-tbl"><thead><tr><th>${t("f_cat")}</th><th>${t("sl_price")}</th><th>↓ ${t("dh_market")}</th></tr></thead><tbody>
+        ${mine.slice(0, 6).map(x => { const lo = dhLowest(x.p, x.o.cond); return `<tr><td>${esc(x.p.name.slice(0, 26))}</td><td>${fmt(x.o.price)}</td><td class="${lo >= x.o.price ? "txt-ok" : "txt-warn"}">${lo >= x.o.price ? t("dh_cheapest") : fmt(lo)}</td></tr>`; }).join("")}
         </tbody></table>
         <p class="pcard-note">${t("sl_stale")}</p>
       </div>
     </div>` : ""}
 
     ${tab === "list" ? `
-    <div class="pcard-x rv">
-      <div class="px-head"><h3>${t("sl_nav_list")} (${myListings.length})</h3><button class="btn btn-acc btn-sm" data-action="sl-add">＋ ${t("sl_add_listing")}</button></div>
+    <div class="dh-card">
+      <div class="dh-toolbar">
+        <input class="dh-in" placeholder="${t("dh_search_ph")}" value="${esc(S.sellerQ || "")}" data-action="sl-q">
+        <select class="dh-sel" data-action="sl-cond">
+          <option value="">${t("dh_all")} · ${t("dh_cond")}</option>
+          ${[...new Set(mine.map(x => x.o.cond))].map(c => `<option value="${c}" ${cond === c ? "selected" : ""}>${esc(condLabel(c))}</option>`).join("")}
+        </select>
+        <select class="dh-sel" data-action="sl-sort">
+          ${[["name", "dh_sort_name"], ["price", "dh_sort_price"], ["stock", "dh_sort_stock"]].map(([v, k]) => `<option value="${v}" ${sort === v ? "selected" : ""}>${t("dh_sort")}: ${t(k)}</option>`).join("")}
+        </select>
+        <button class="btn btn-acc btn-sm" data-action="sl-add">＋ ${t("sl_add_listing")}</button>
+      </div>
       <div class="tbl-wrap"><table class="tbl">
-        <thead><tr><th>${t("view_details")}</th><th>${t("cond")}</th><th>${t("sl_price")}</th><th>${t("sl_stock")}</th><th>${t("f_warranty")}</th><th></th></tr></thead><tbody>
-        ${myListings.map((p, i) => p.offers.filter(o => o.seller === "s3").map(o => `
-          <tr><td><div class="cell-part"><img src="img/${p.img}.jpg" alt=""><div><b>${esc(p.name.slice(0, 34))}</b><span>${esc(p.oem)}</span></div></div></td>
-          <td><span class="chip ${condCls(o.cond)}">${esc(condLabel(o.cond))}</span></td>
-          <td>${fmt(o.price)}</td>
-          <td class="${o.stock <= 5 ? "txt-warn" : ""}">${o.stock <= 5 ? t("sl_low") + " (" + o.stock + ")" : o.stock}</td>
-          <td><small>${esc(o.wty)}</small></td>
-          <td>${o.stock <= 5 ? `<button class="btn btn-ghost btn-xs" data-action="sl-restock" data-id="${p.id}">＋ ${t("sl_stock")}</button>` : `<span class="txt-ok">✓</span>`}</td></tr>`).join("")).join("")}
+        <thead><tr><th>${t("rfq_name")}</th><th>${t("dh_cond")}</th><th>${t("sl_price")}</th><th>${t("dh_market")}</th><th>${t("sl_stock")}</th><th>${t("dh_eta")}</th><th>${t("dh_wty")}</th><th></th></tr></thead><tbody>
+        ${rows.map(x => { const lo = dhLowest(x.p, x.o.cond); return `
+          <tr><td><div class="cell-part"><img src="img/${x.p.img}.jpg" alt=""><div><b>${esc(x.p.name)}</b><span>${esc(x.p.oem)}</span></div></div></td>
+          <td><span class="chip ${condCls(x.o.cond)}">${esc(condLabel(x.o.cond))}</span></td>
+          <td><b>${fmt(x.o.price)}</b></td>
+          <td>${lo >= x.o.price ? `<span class="dh-cheap">✓ ${t("dh_cheapest")}</span>` : `<span class="txt-warn">${fmt(lo)}</span>`}</td>
+          <td><b class="${x.o.stock === 0 ? "txt-bad" : x.o.stock <= 5 ? "txt-warn" : ""}">${x.o.stock}</b></td>
+          <td><small>${etaLabel(x.o.eta)}</small></td>
+          <td><small>${esc(x.o.wty || "—")}</small></td>
+          <td class="dh-row-acts">
+            <button class="btn btn-ghost btn-xs" data-action="sl-edit" data-id="${x.p.id}" data-cond="${x.o.cond}">✎ ${t("dh_edit")}</button>
+            ${x.o.stock <= 5 ? `<button class="btn btn-ghost btn-xs" data-action="sl-restock" data-id="${x.p.id}" data-cond="${x.o.cond}">＋ ${t("sl_stock")}</button>` : ""}
+          </td></tr>`; }).join("")}
         </tbody></table></div>
-      <p class="pcard-note">📌 ${t("sl_stale")} · ${t("price_watch")}</p>
+      <p class="pcard-note">📌 ${rows.length}/${mine.length} · ${t("sl_stale")} · ${t("price_watch")}</p>
     </div>` : ""}
 
     ${tab === "ord" ? `
-    <div class="pcard-x rv">
-      <h3>${t("sl_nav_ord")} — ${t("sl_kpi_accept")}</h3>
-      <div class="ord-row2">
-        <div class="accept-card"><div><b>FDX-20876</b><span>Front Brake Pad Set ×1 · ${fmt(1240)}</span><em>⏱ 18 ${t("hrs")} ${t("left") || "left"}</em></div>
-          <div class="ac-acts"><button class="btn btn-acc btn-sm" data-action="sl-accept">✓ ${t("accept_sl")}</button><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Support will reassign with your consent">${t("sp_ticket")}</button></div></div>
-        <div class="accept-card"><div><b>FDX-20871</b><span>Engine Oil Filter ×1 + Motul 5W-30 ×1 · ${fmt(3235)}</span><em>⏱ 21 ${t("hrs")}</em></div>
-          <div class="ac-acts"><button class="btn btn-acc btn-sm" data-action="sl-accept">✓ ${t("accept_sl")}</button><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Label ready to print">🖨 ${t("print_lbl")}</button></div></div>
+    <div class="dh-card">
+      <div class="px-head"><h3>${t("dh_pending_q")}</h3><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Dispatch photos uploaded (Q070)">📷 ${t("dispatch_photo")}</button></div>
+      <div class="dh-accept">
+        <div class="dh-acc"><div><b>FDX-20876</b><span>Front Brake Pad Set ×1 · ${fmt(1240)}</span><em>⏱ SLA 18 ${t("hrs")} ${t("dh_left")}</em></div>
+          <div class="ac-acts"><button class="btn btn-acc btn-sm" data-action="sl-accept">✓ ${t("accept_sl")}</button><button class="btn btn-ghost btn-xs" data-action="sl-ship" data-oid="FDX-20876">📦 ${t("dh_ship_act")}</button></div></div>
+        <div class="dh-acc"><div><b>FDX-20871</b><span>Engine Oil Filter ×1 + Motul 5W-30 ×1 · ${fmt(3235)}</span><em>⏱ SLA 21 ${t("hrs")} ${t("dh_left")}</em></div>
+          <div class="ac-acts"><button class="btn btn-acc btn-sm" data-action="sl-accept">✓ ${t("accept_sl")}</button><button class="btn btn-ghost btn-xs" data-action="sl-ship" data-oid="FDX-20871">📦 ${t("dh_ship_act")}</button></div></div>
       </div>
-      <div class="px-head" style="margin-top:14px"><h3>${t("my_orders")}</h3><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Dispatch photos uploaded">📷 ${t("dispatch_photo")}</button></div>
+    </div>
+    <div class="dh-card">
+      <h3>${t("my_orders")}</h3>
       <div class="tbl-wrap"><table class="tbl">
-        <thead><tr><th>${t("order_no")}</th><th>${t("view_details")}</th><th>${t("qty")}</th><th>${t("total")}</th><th>${t("timeline")}</th><th></th></tr></thead><tbody>
-        ${S.orders.slice(0, 4).map((o, oi) => o.items.filter(it => it.seller === "s3").map(it => { const p = partById(it.p); return `
-          <tr><td>${o.id}</td><td>${esc(p.name.slice(0, 26))}</td><td>${it.q}</td><td>${fmt(it.price * it.q)}</td><td><span class="chip c-oes">${t(["st1", "st2", "st3", "st4", "st5"][orderStage(o) - 1])}</span></td>
-          <td><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Shipping label generated">🖨</button></td></tr>`; }).join("")).join("")}
+        <thead><tr><th>${t("order_no")}</th><th>${t("f_cat")}</th><th>${t("qty")}</th><th>${t("dh_gross")}</th><th>${t("dh_status")}</th><th>${t("dh_courier")}</th><th></th></tr></thead><tbody>
+        ${myOrders.map(({ o, its }) => { const val = its.reduce((a, it) => a + it.price * it.q, 0); const multi = o.items.some(it => it.seller !== "s3"); return `
+          <tr><td><b>${o.id}</b><br><small class="hint">${esc(o.date)}</small></td>
+          <td>${its.map(it => { const p = partById(it.p); return `${esc(p ? p.name : it.p)}<br><small class="hint">${esc(condLabel(it.cond))} × ${it.q}</small>`; }).join("")}</td>
+          <td>${its.reduce((a, it) => a + it.q, 0)}</td>
+          <td><b>${fmt(val)}</b></td>
+          <td><span class="dh-pill s${o.status}">${t("st" + o.status)}</span>${o.pay ? `<br><small class="hint">${String(o.pay).toUpperCase()}</small>` : ""}</td>
+          <td>${o.ship ? `<small>${esc(o.ship.courier)}<br><span class="mono hint">${esc(o.ship.tracking)}</span></small>` : `<small class="hint">—</small>`}</td>
+          <td class="dh-row-acts">
+            ${o.status === 1 ? `<button class="btn btn-acc btn-xs" data-action="sl-accept-o" data-oid="${o.id}">✓ ${t("accept_sl")}</button>` : ""}
+            ${o.status < 4 && !o.ship ? `<button class="btn btn-ghost btn-xs" data-action="sl-ship" data-oid="${o.id}" ${multi ? `title="${t("dh_multi")}"` : ""}>📦 ${t("dh_ship_act")}</button>` : ""}
+            <button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Shipping label generated (Q264)" title="${t("print_lbl")}">🖨</button>
+          </td></tr>`; }).join("") || `<tr><td colspan="7" class="hint">${t("no_results_t")}</td></tr>`}
         </tbody></table></div>
     </div>` : ""}
 
     ${tab === "settle" ? `
-    <div class="pcard-x rv">
-      <div class="px-head"><h3>${t("sl_nav_settle")}</h3><button class="btn btn-ghost btn-sm" data-action="stmt">📄 ${t("dl_pdf")}</button></div>
+    ${(() => {
+      const R = [
+        ["S-212", "FDX-20761", 24890, "24 Nov", "paid"], ["S-209", "FDX-20740", 10854, "17 Nov", "paid"],
+        ["S-208", "FDX-20722", 7869, "10 Nov", "hold"], ["S-207", "FDX-20698", 2083, "3 Nov", "paid"],
+        ["S-205", "FDX-20671", 9640, "27 Oct", "paid"], ["S-203", "FDX-20654", 4280, "20 Oct", "paid"],
+      ].map(([no, ono, net, date, st]) => { const gross = Math.round(net / 0.86); return { no, ono, gross, net, date, st }; });
+      const paid = R.filter(r => r.st === "paid").reduce((a, r) => a + r.net, 0);
+      const next = 42800;
+      return `
+    <div class="dh-kpis">
+      <div class="dh-kpi"><span>${t("dh_next_pay")}</span><b class="ok">${fmt(next)}</b><em>T+7 · 24 Nov</em></div>
+      <div class="dh-kpi"><span>${t("dh_in_transit")}</span><b>${fmt(22100)}</b><em>2 ${t("sl_nav_ord").toLowerCase()}</em></div>
+      <div class="dh-kpi"><span>${t("dh_paid_out")}</span><b>${fmt(paid)}</b><em>5 ${t("dh_settle_sum").toLowerCase()}</em></div>
+      <div class="dh-kpi"><span>${t("dh_commission")}</span><b>12%</b><em>${t("dh_gateway")}: 2%</em></div>
+    </div>
+    <div class="dh-card">
+      <div class="px-head"><h3>${t("dh_settle_sum")}</h3><button class="btn btn-ghost btn-sm" data-action="stmt">📄 ${t("dl_pdf")}</button></div>
       <p class="pcard-note">🔒 ${t("settle_note")}</p>
       <div class="tbl-wrap"><table class="tbl">
-        <thead><tr><th>Settlement</th><th>${t("order_no")}</th><th>Gross</th><th>Commission</th><th>Gateway</th><th>Net payout</th><th>Status</th></tr></thead><tbody>
-        ${[["S-212", "FDX-20761", 4890, 587, 23, 4280, "Paid"], ["S-209", "FDX-20740", 12400, 1488, 58, 10854, "Paid"], ["S-208", "FDX-20722", 8990, 1079, 42, 7869, "Hold — dispute"], ["S-207", "FDX-20698", 2380, 286, 11, 2083, "Paid"]].map(r => `
-        <tr><td>${r[0]}</td><td>${r[1]}</td><td>${fmt(r[2])}</td><td>−${fmt(r[3])}</td><td>−${fmt(r[4])}</td><td><b>${fmt(r[5])}</b></td><td><span class="chip ${r[6] === "Paid" ? "c-oem" : "c-sal"}">${r[6]}</span></td></tr>`).join("")}
+        <thead><tr><th>#</th><th>${t("order_no")}</th><th>${t("dh_gross")}</th><th>${t("dh_commission")}</th><th>${t("dh_gateway")}</th><th>${t("dh_net")}</th><th>${t("dh_expected")}</th><th>${t("dh_status")}</th></tr></thead><tbody>
+        ${R.map(r => { const c = Math.round(r.gross * 0.12); const g = Math.round(r.gross * 0.02); return `
+          <tr><td class="mono">${r.no}</td><td class="mono"><b>${r.ono}</b></td><td>${fmt(r.gross)}</td>
+          <td class="hint">−${fmt(c)}</td><td class="hint">−${fmt(g)}</td><td><b>${fmt(r.net)}</b></td><td class="hint">${r.date}</td>
+          <td><span class="dh-pill ${r.st === "paid" ? "ok" : r.st === "hold" ? "bad" : "warn"}">${r.st === "paid" ? t("dh_paid_out") : r.st === "hold" ? "Hold — dispute" : t("dh_in_transit")}</span></td></tr>`; }).join("")}
         </tbody></table></div>
+    </div>`; })()}` : ""}
+
+    ${tab === "ads" ? `
+    <div class="dh-grid2">
+      <div class="dh-card"><h3>📣 ${t("ads_t")}</h3>
+        <p class="pcard-note">${t("ads_d")}</p>
+        <div class="dh-kpis" style="grid-template-columns:repeat(3,1fr)">
+          <div class="dh-kpi"><span>${t("ads_clicks")}</span><b>1,284</b></div>
+          <div class="dh-kpi"><span>${t("ads_cpc")}</span><b>₹${S.ads.cpc}</b></div>
+          <div class="dh-kpi"><span>${t("ads_spend")}</span><b>${fmt(S.ads.cpc * 1284)}</b></div>
+        </div>
+        <label class="ads-budget"><span>${t("ads_budget")}: <b>₹${S.ads.budget}</b>/day (Q300)</span>
+          <input type="range" min="100" max="3000" step="100" value="${S.ads.budget}" data-action="ads-budget"></label>
+        <div class="bars">${ser.rev.slice(0, 7).map((v, i) => `<div class="bar-col"><i style="height:${Math.round(28 + (hashInt("ad" + i) % 58))}%"></i><span>W${i + 1}</span></div>`).join("")}</div>
+        <p class="pcard-note">📊 ${t("ads_clicks")} only — Q410</p>
+      </div>
+      <div class="dh-card"><h3>🥇 ${t("ad_sellers") || "Sponsored ranking rules"}</h3>
+        <ul class="rule-list">
+          <li>✓ ${t("sponsored")} — clearly labelled (Q182/Q034)</li>
+          <li>✓ Sponsored never becomes default unless eligible &amp; disclosed (Q190)</li>
+          <li>✓ Balanced ranking weighs rating + return rate (Q384)</li>
+          <li>✓ Cheapest offer default; buyer may override (CMP-101)</li>
+        </ul>
+      </div>
     </div>` : ""}
 
     ${tab === "sub" ? `
@@ -121,29 +302,8 @@ VIEWS.seller = function () {
       </div>`).join("")}
     </div>` : ""}
 
-    ${tab === "ads" ? `
-    <div class="portal-grid">
-      <div class="pcard-x rv"><h3>📣 ${t("ads_t")}</h3>
-        <p class="pcard-note">${t("ads_d")}</p>
-        <div class="ads-kpis">
-          <div><span>${t("ads_clicks")}</span><b>1,284</b></div>
-          <div><span>${t("ads_cpc")}</span><b>₹${S.ads.cpc}</b></div>
-          <div><span>${t("ads_spend")}</span><b>${fmt(S.ads.cpc * 1284)}</b></div>
-        </div>
-        <label class="ads-budget"><span>${t("ads_budget")}: <b>₹${S.ads.budget}</b>/day</span>
-          <input type="range" min="100" max="3000" step="100" value="${S.ads.budget}" data-action="ads-budget"></label>
-        <div class="bars">${DB.admin.revenue.slice(0, 7).map((d, i) => `<div class="bar-col"><i style="height:${30 + (i * 13) % 60}%"></i><span>W${i + 1}</span></div>`).join("")}</div>
-        <p class="pcard-note">📊 ${t("ads_clicks")} only</p>
       </div>
-      <div class="pcard-x rv" style="--d:80ms"><h3>🥇 ${t("ad_sellers") || "Sponsored ranking rules"}</h3>
-        <ul class="rule-list">
-          <li>✓ ${t("sponsored")} — ${t("sp_faq") ? "" : ""}clearly labelled</li>
-          <li>✓ Sponsored never becomes default unless eligible &amp; disclosed</li>
-          <li>✓ Balanced ranking weighs rating + return rate</li>
-          <li>✓ Cheapest offer default; buyer may override (CMP-101)</li>
-        </ul>
-      </div>
-    </div>` : ""}
+    </div>
   </div>`;
 };
 

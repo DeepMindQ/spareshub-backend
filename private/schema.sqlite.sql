@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS categories (
 CREATE TABLE IF NOT EXISTS sellers (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT, city TEXT, rating REAL DEFAULT 4.5,
   orders_count TEXT, ret REAL, verified INTEGER NOT NULL DEFAULT 0, since_year INTEGER,
-  resp INTEGER, plan TEXT, spec TEXT);
+  resp INTEGER, plan TEXT, spec TEXT,
+  email TEXT UNIQUE, password_hash TEXT);
 CREATE TABLE IF NOT EXISTS car_brands (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS car_models (
   id INTEGER PRIMARY KEY AUTOINCREMENT, brand TEXT NOT NULL, name TEXT NOT NULL,
