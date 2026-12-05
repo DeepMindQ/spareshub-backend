@@ -57,24 +57,23 @@ function api_admin_order_update(string $id): void {
     if (!$o) fail('not_found', 404);
     $newStatus = $in['order_status'] ?? null;
     $newPay = $in['payment_status'] ?? null;
-    if ($newStatus && !in_array($newStatus, ['placed', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'], true)) fail('bad_status');
-    if ($newStatus === 'cancelled' && $o['order_status'] !== 'cancelled') {
-        /* restore stock */
-        $items = $pdo->prepare('SELECT part_id, seller_id, cond, qty FROM order_items WHERE order_id = ?');
-        $items->execute([$o['id']]);
-        foreach ($items->fetchAll() as $it)
-            $pdo->prepare('UPDATE offers SET stock = stock + ? WHERE part_id = ? AND seller_id = ? AND cond = ?')
-                ->execute([$it['qty'], $it['part_id'], $it['seller_id'], $it['cond']]);
-    }
-    $sets = ['updated_at = ?']; $args = [$now];
-    if ($newStatus) { $sets[] = 'order_status = ?'; $args[] = $newStatus; }
-    if ($newPay) { $sets[] = 'payment_status = ?'; $args[] = $newPay; }
-    $args[] = $o['id'];
-    $pdo->prepare('UPDATE orders SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($args);
-    if ($newStatus) {
-        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
-            ->execute([$o['id'], $newStatus, 'Status updated by admin', $now]);
-    }
+    if ($newPay !== null) fail('payment_managed_by_provider', 422);
+    $allowed = ['placed'=>['cancelled'], 'confirmed'=>['packed'], 'packed'=>['shipped'], 'shipped'=>['delivered']];
+    if (!in_array($newStatus,$allowed[$o['order_status']] ?? [],true)) fail('invalid_transition',409);
+    if ($newStatus !== 'cancelled' && $o['payment_status'] !== 'paid') fail('payment_required',409);
+    $pdo->beginTransaction();
+    try {
+        $update=$pdo->prepare('UPDATE orders SET order_status=?,updated_at=? WHERE id=? AND order_status=? AND payment_status=?');
+        $update->execute([$newStatus,$now,$o['id'],$o['order_status'],$o['payment_status']]);
+        if (!$update->rowCount()) { $pdo->rollBack(); fail('order_changed',409); }
+        if ($newStatus === 'cancelled') {
+            $items=$pdo->prepare('SELECT * FROM order_items WHERE order_id=?');$items->execute([$o['id']]);
+            $restore=$pdo->prepare('UPDATE offers SET stock=stock+? WHERE part_id=? AND seller_id=? AND cond=?');
+            foreach($items as $it) $restore->execute([$it['qty'],$it['part_id'],$it['seller_id'],$it['cond']]);
+        }
+        $pdo->prepare('INSERT INTO order_events(order_id,status,note,created_at) VALUES(?,?,?,?)')->execute([$o['id'],$newStatus,'Status updated by admin',$now]);
+        $pdo->commit();
+    } catch(Throwable $e) { $pdo->rollBack(); throw $e; }
     $st = $pdo->prepare('SELECT * FROM orders WHERE id = ?'); $st->execute([$o['id']]);
     ok_out(['order' => order_to_api($st->fetch())]);
 }
