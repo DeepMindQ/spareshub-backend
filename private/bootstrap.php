@@ -189,7 +189,7 @@ function cart_pricing(array $items, ?string $coupon_code, string $pin): array {
         $seller = (string)($it['seller'] ?? ''); $cond = (string)($it['cond'] ?? '');
         $st = $pdo->prepare('SELECT p.id, p.name, p.mrp, p.img, p.bulky, p.hazmat, p.is_active, o.price, o.stock, o.preorder
                              FROM parts p JOIN offers o ON o.part_id = p.id
-                             WHERE p.id = ? AND o.seller_id = ? AND o.cond = ?');
+                             WHERE o.paused = 0 AND p.id = ? AND o.seller_id = ? AND o.cond = ?');
         $st->execute([$pid, $seller, $cond]);
         $row = $st->fetch();
         if (!$row || !(int)$row['is_active']) { $err = ['part_unavailable', $pid]; break; }
