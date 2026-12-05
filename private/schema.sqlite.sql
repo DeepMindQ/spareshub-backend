@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS orders (
   customer_name TEXT, phone TEXT, email TEXT, addr TEXT, vehicle TEXT,
   subtotal REAL NOT NULL DEFAULT 0, discount REAL NOT NULL DEFAULT 0, fee REAL NOT NULL DEFAULT 0,
   remote_fee REAL NOT NULL DEFAULT 0, total REAL NOT NULL DEFAULT 0, coupon_code TEXT,
-  payment_method TEXT NOT NULL DEFAULT 'cod', payment_status TEXT NOT NULL DEFAULT 'pending',
+  payment_method TEXT NOT NULL DEFAULT 'razorpay', payment_status TEXT NOT NULL DEFAULT 'pending',
   razorpay_order_id TEXT, razorpay_payment_id TEXT, order_status TEXT NOT NULL DEFAULT 'placed',
   wa_optin INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));
