@@ -62,6 +62,9 @@ function api_order_create(): void {
     if (isset($r['error'])) fail($r['error'], 409, ['part' => $r['part'] ?? null]);
 
     $pdo = db(); $now = now_utc();
+    if (isset($in['expected_total_paise']) && $in['expected_total_paise'] !== (int)round($r['total'] * 100)) {
+        fail('quote_changed', 409);
+    }
     $payMethod = 'razorpay';
     $rzpOrder = razorpay_create_order((int) round($r['total'] * 100), $u['email'] ?? null, $phone);
     if (empty($rzpOrder['id'])) fail('payment_gateway_error', 502);
@@ -70,8 +73,8 @@ function api_order_create(): void {
     try {
         /* reserve stock atomically */
         foreach ($r['lines'] as $l) {
-            $st = $pdo->prepare('UPDATE offers SET stock = stock - ? WHERE part_id = ? AND seller_id = ? AND cond = ? AND stock >= ?');
-            $st->execute([$l['qty'], $l['pid'], $l['seller'], $l['cond'], $l['qty']]);
+            $st = $pdo->prepare('UPDATE offers SET stock = stock - ? WHERE part_id = ? AND seller_id = ? AND cond = ? AND stock >= ? AND paused = 0 AND price = ?');
+            $st->execute([$l['qty'], $l['pid'], $l['seller'], $l['cond'], $l['qty'], $l['price']]);
             if (!$st->rowCount()) throw new RuntimeException('out_of_stock:' . $l['pid']);
         }
         $orderNo = $GLOBALS['SH_CFG']['order_prefix'] . '-' . date('ymd') . '-' . strtoupper(rand_token(4));
