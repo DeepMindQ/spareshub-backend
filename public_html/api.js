@@ -3,17 +3,16 @@
      1. hydrates DB (catalog, sellers, coupons) from /api/bootstrap
      2. real OTP login during checkout (phone -> token)
      3. real order placement (stock + coupons + totals verified server-side)
-     4. Razorpay online payment when configured (falls back to COD)
+     4. Prepaid Razorpay checkout when the payment service is configured
      5. wishlist + order history sync for logged-in customers
-   Without a backend (e.g. GitHub Pages) every override falls back to the
-   original demo behaviour — this file is inert. */
+   Checkout remains unavailable while the backend is offline. */
 "use strict";
 (function () {
   /* ---------- config ---------- */
   const LS_TOKEN = "fd_token";
-  const FORCE_BASE = localStorage.getItem("sh_api_base") || "";   // e.g. https://api.example.com
+
   const onPages = location.hostname.endsWith("github.io");       // demo hosting: never call API
-  const BASE = onPages ? "" : (FORCE_BASE ? FORCE_BASE.replace(/\/$/, "") + "/api" : "/api");
+  const BASE = onPages ? "" : "/api";
   /* NOTE: S, DB, ACT, $, t, toast, … are top-level const/let in the other
      scripts — they live in the global lexical scope (NOT on window), and are
      referenced here directly at call time. */
@@ -56,7 +55,7 @@
         if (me.ok) {
           S.co.otpOk = true; if (S.co.step < 2) S.co.step = 2;
           if (me.user && me.user.phone) S.co.phone = me.user.phone;
-          const byId = {}; S.orders.forEach(o => byId[o.id] = o);
+          const byId = {};
           me.orders.forEach(o => { byId[o.id] = o; });
           S.orders = Object.values(byId).sort((a, b) => (a.date < b.date ? 1 : -1));
           const wj = await call("/wishlist");
@@ -71,11 +70,10 @@
   /* ---------- checkout overrides (installed after app.js) ---------- */
   function installOverrides() {
     if (typeof ACT === "undefined") return;
-    const origOtpSend = ACT["otp-send"], origOtpVerify = ACT["otp-verify"], origOtpAuto = ACT["otp-auto"];
-    const origPlace = ACT["place-order"], origWish = ACT["wish"];
+    const origWish = ACT["wish"];
 
     ACT["otp-send"] = async function () {
-      if (!SH.on) return origOtpSend();
+      if (!SH.on) return toast("Sign-in service unavailable.", "bad");
       const ph = $("#coPhone").value.trim();
       if (!/^\d{10}$/.test(ph)) { toast("📱 10-digit " + t("mobile_lbl"), "bad"); return; }
       const j = await call("/auth/otp", { method: "POST", body: JSON.stringify({ phone: ph }) });
@@ -86,12 +84,12 @@
     };
 
     ACT["otp-auto"] = async function () {
-      if (!SH.on || !SH.lastOtp) return origOtpAuto();
+      if (!SH.on || !SH.lastOtp) return;
       $("#coOtp").value = SH.lastOtp; ACT["otp-verify"]();
     };
 
     ACT["otp-verify"] = async function () {
-      if (!SH.on) return origOtpVerify();
+      if (!SH.on) return toast("Sign-in service unavailable.", "bad");
       const code = $("#coOtp").value.trim();
       const j = await call("/auth/verify", { method: "POST", body: JSON.stringify({ phone: S.co.phone, code }) });
       if (j.ok && j.token) {
@@ -105,7 +103,7 @@
     };
 
     ACT["place-order"] = async function () {
-      if (!SH.on) return origPlace();
+      if (!SH.on) return toast("Online checkout is unavailable. Please try again later.", "bad");
       if (!SH.token) { toast("📱 Please verify your mobile number first", "bad"); S.co.step = 1; render(); return; }
       const totals = cartTotals();
       const items = [];
@@ -116,32 +114,37 @@
       const body = {
         items,
         addr: Object.assign({ phone: S.co.phone }, S.co.addr || {}),
-        pay: S.co.pay || "cod",
+        pay: S.co.pay || "upi",
         coupon: S.coupon, vehicle: veh ? vehLabel(veh) : null, wa: !!S.co.wa,
       };
       const btn = $('[data-action="place-order"]'); if (btn) { btn.disabled = true; btn.textContent = "Placing order…"; }
-      const j = await call("/orders", { method: "POST", body: JSON.stringify(body) });
+      let j;
+      try {
+        j = await call("/orders", { method: "POST", body: JSON.stringify(body) });
+      } catch {
+        toast("Connection interrupted. Check your orders before trying again.", "bad");
+        return;
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = t("place_order"); }
+      }
       if (!j.ok) {
-        if (btn) { btn.disabled = false; btn.textContent = t("place_cod"); }
+        if (btn) { btn.disabled = false; btn.textContent = t("place_order"); }
         const msg = { out_of_stock: "One of the items just went out of stock — please review your cart",
                       part_unavailable: "One of the items is no longer available" }[j.error] || ("Order failed: " + (j.error || "unknown"));
         toast("✕ " + msg, "bad"); return;
       }
       const o = j.order;
-      /* push into local order history (demo shape) */
-      S.orders.unshift({
-        id: o.id, date: o.date, items: o.items.map(it => ({ p: it.p, q: it.q, seller: it.seller, cond: it.cond, price: it.price })),
-        status: o.status || 1, total: o.total, wa: !!S.co.wa, pay: o.pay === "razorpay" ? "upi" : (o.pay || "cod"),
-        addr: S.co.addr, veh: body.vehicle, otp: String(1000 + Math.floor(Math.random() * 8999)),
-      });
-      S.cart = []; S.coupon = null; S.co.step = 1; S.co.otpOk = false; save();
-
-      if (j.pay && j.pay.key) {           /* Razorpay checkout */
-        payRazorpay(j.pay, o, () => { go("#/order/" + o.id + "?new=1"); toast("🎉 " + t("order_ok_t") + " — " + o.id + " · paid"); });
-      } else {
-        go("#/order/" + o.id + "?new=1");
-        toast("🎉 " + t("order_ok_t") + " — " + o.id);
+      if (!j.pay || !j.pay.key) {
+        toast("Online payment is unavailable.", "bad");
+        return;
       }
+      S.orders.unshift(o);
+      save();
+      payRazorpay(j.pay, o, (confirmed) => {
+        S.cart = []; S.coupon = null; S.co.step = 1; save();
+        go("#/order/" + o.id);
+        toast(confirmed ? "Payment confirmed" : "Payment submitted. Awaiting confirmation.");
+      });
       render();
     };
 
@@ -172,7 +175,7 @@
       const s = document.createElement("script");
       s.src = "https://checkout.razorpay.com/v1/checkout.js";
       s.onload = () => payRazorpay(pay, order, onDone);
-      s.onerror = () => { toast("⚠ Payment could not load — order saved, pay on delivery", "bad"); onDone(); };
+      s.onerror = () => { toast("⚠ Payment could not load — payment has not been confirmed", "bad"); };
       document.head.appendChild(s);
       return;
     }
@@ -188,8 +191,8 @@
           razorpay_payment_id: resp.razorpay_payment_id, razorpay_signature: resp.razorpay_signature }) });
         if (v.ok) {
           const local = S.orders.find(x => x.id === order.id);
-          if (local) local.status = 2;
-          save(); onDone();
+          if (local) Object.assign(local, v.order);
+          save(); onDone(v.captured);
         } else toast("⚠ Payment verifying… we will confirm by SMS", "bad");
       },
       modal: { ondismiss: () => { toast("ℹ Payment window closed — your order is saved as pending"); go("#/order/" + order.id); render(); } },
