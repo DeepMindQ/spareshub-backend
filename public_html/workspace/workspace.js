@@ -40,6 +40,20 @@ async function render(){
   if(d.application)html+=section(escape(d.application.business),'Application: '+escape(d.application.state));
   if(d.parts?.length)html+=section('Submit an offer',form('submit',select('part_id','Master part',d.parts.map(p=>[p.id,p.name+' · '+p.oem]))+select('cond','Condition',['OEM','OES','REFA','REFB','RPR','SAL'].map(x=>[x,x]))+field('price','Unit price (INR)','number','min="0.01" step="0.01"')+field('stock','Units available','number','min="1"'),'Submit for review'));
   if(d.reviews)html+=section(d.role==='dealer'?'My submitted offers':'Listing approvals',list(d.reviews,r=>'<article><strong>'+escape(r.part)+'</strong><p>'+escape(r.business||'')+' · '+escape(r.cond)+' · ₹'+escape(r.price)+' · '+escape(r.stock)+' units · '+escape(r.state)+'</p>'+(d.role==='dealer'?'':decision('listing_review',r.id))+'</article>'));
+  if(d.inventory){
+    const operation=(offer,action,fields,label)=>form('inventory',hidden('offer_id',offer.id)+hidden('action',action)+hidden('request_id',crypto.randomUUID().replaceAll('-',''))+fields,label);
+    html+=section('Published inventory',list(d.inventory,o=>'<article><strong>'+escape(o.name)+'</strong><p>'+escape(o.oem)+' · ₹'+escape(o.price)+' · '+escape(o.stock)+' available · '+(Number(o.paused)?'Paused':'On sale')+'</p>'+
+      operation(o,'replenish',field('quantity','Additional units','number','min="1" max="100000"'),'Add stock')+
+      operation(o,Number(o.paused)?'resume':'pause','',Number(o.paused)?'Resume sales':'Pause sales')+
+      form('request_price',hidden('offer_id',o.id)+field('price','Proposed price (INR)','number','min="0.01" step="0.01"'),'Submit price for approval')+'</article>'));
+    html+=section('Request a master part',form('request_master',field('part_name','Part name')+field('oem','OEM number')+field('fitment','Vehicle fitment details'),'Submit catalogue request'));
+    html+=section('Recent stock activity',list(d.activity,a=>'<p>'+escape(a.created_at)+' · '+escape(a.name)+' · '+escape(a.action)+(a.action==='replenish'?' +'+escape(a.amount):'')+'</p>'));
+  }
+  if(d.changes)html+=section('Catalogue requests and decisions',list(d.changes,r=>{
+    const summary=r.kind==='master'?escape(r.part_name)+' · '+escape(r.oem)+' · '+escape(r.fitment):escape(r.offer_name)+' · ₹'+escape(r.old_price)+' → ₹'+escape(r.new_price);
+    const review=r.state==='pending'&&d.role!=='dealer'?'<form data-op="review_change">'+hidden('id',r.id)+(r.kind==='master'?'<label>Active master part ID for approval<input name="linked_part"></label>':'')+'<button name="decision" value="approved">Approve</button><button name="decision" value="rejected">Reject</button></form>':'';
+    return '<article><strong>'+summary+'</strong><p>'+escape(r.business)+' · '+escape(r.state)+(r.linked_part?' · Part '+escape(r.linked_part):'')+'</p>'+review+'</article>';
+  }));
   if(d.queue)html+=section('Paid fulfilment queue',list(d.queue,o=>'<p>'+escape(o.order_no)+' · '+escape(o.order_status)+'</p>'));
   if(d.payments)html+=section('Payment register',list(d.payments,o=>'<p>'+escape(o.order_no)+' · ₹'+escape(o.total)+' · '+escape(o.payment_status)+'</p>'));
   view.innerHTML=html;
