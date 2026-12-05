@@ -85,11 +85,11 @@ VIEWS.checkout = function () {
           </div>
           ${co.otpSent ? `
             <div class="co-otp">
-              <p>${t("otp_sent_to")} +91 ${esc(co.phone)} · <b>${t("otp_demo_hint")}</b></p>
+              <p>${t("otp_sent_to")} +91 ${esc(co.phone)}</p>
               <input id="coOtp" class="otp-in" maxlength="4" inputmode="numeric" placeholder="••••" autocomplete="one-time-code">
               <div class="co-otp-acts">
                 <button class="btn btn-acc" data-action="otp-verify">${t("verify")}</button>
-                <button class="btn btn-ghost btn-sm" data-action="otp-auto">${t("otp_demo_hint")}</button>
+
               </div>
             </div>` : ""}
           <button class="btn btn-acc btn-block" data-action="otp-send" ${/^\d{10}$/.test(co.phone) ? "" : "disabled"}>${t("next")}</button>
@@ -182,7 +182,6 @@ VIEWS.order = function (r) {
               <div><b>${t(k)}</b><p>${t(d)}</p>${stage === i + 1 && i === 3 ? `<span class="tl-otp">OTP: <b>${o.otp}</b></span>` : ""}</div>
             </li>`).join("")}
           </ol>
-          ${stage < 5 ? `<button class="btn btn-ghost btn-sm" data-action="sim-next" data-id="${o.id}">▶ ${t("demo_adv")}</button>` : ""}
           ${o.wa ? `<div class="tl-wa">🟢 ${t("wa_note")}</div>` : ""}
         </div>
         <div class="tl-card rv" style="--d:90ms">
