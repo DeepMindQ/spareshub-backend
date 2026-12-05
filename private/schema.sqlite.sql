@@ -1,0 +1,94 @@
+-- Fixit Drive — SQLite schema (local testing only; GoDaddy uses schema.mysql.sql)
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT UNIQUE,
+  phone TEXT UNIQUE,
+  password_hash TEXT,
+  role TEXT NOT NULL DEFAULT 'customer',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  is_blocked INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS otp_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dest TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  used INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_otp_dest ON otp_codes(dest);
+CREATE TABLE IF NOT EXISTS categories (
+  id TEXT PRIMARY KEY, name_en TEXT NOT NULL, img TEXT, note TEXT, sort INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sellers (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT, city TEXT, rating REAL DEFAULT 4.5,
+  orders_count TEXT, ret REAL, verified INTEGER NOT NULL DEFAULT 0, since_year INTEGER,
+  resp INTEGER, plan TEXT, spec TEXT);
+CREATE TABLE IF NOT EXISTS car_brands (name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS car_models (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, brand TEXT NOT NULL, name TEXT NOT NULL,
+  year_from INTEGER, year_to INTEGER, fuels TEXT, variants TEXT);
+CREATE INDEX IF NOT EXISTS idx_cm_brand ON car_models(brand);
+CREATE TABLE IF NOT EXISTS parts (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, brand TEXT, oem TEXT, oes TEXT, cat TEXT,
+  price REAL NOT NULL DEFAULT 0, mrp REAL, rating REAL DEFAULT 4.5, rc INTEGER DEFAULT 0,
+  conds TEXT, warranty TEXT, origin TEXT, weight TEXT, descr TEXT, img TEXT,
+  deal INTEGER, sponsored INTEGER NOT NULL DEFAULT 0, bulky INTEGER NOT NULL DEFAULT 0,
+  hazmat INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS idx_parts_cat ON parts(cat);
+CREATE INDEX IF NOT EXISTS idx_parts_brand ON parts(brand);
+CREATE TABLE IF NOT EXISTS offers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, part_id TEXT NOT NULL, seller_id TEXT NOT NULL,
+  cond TEXT NOT NULL, price REAL NOT NULL, stock INTEGER NOT NULL DEFAULT 0,
+  eta INTEGER DEFAULT 3, wty TEXT, preorder INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (part_id, seller_id, cond),
+  FOREIGN KEY (part_id) REFERENCES parts(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS fitment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, part_id TEXT NOT NULL, brand TEXT NOT NULL,
+  model TEXT NOT NULL, UNIQUE (part_id, model),
+  FOREIGN KEY (part_id) REFERENCES parts(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_fit_model ON fitment(brand, model);
+CREATE TABLE IF NOT EXISTS coupons (
+  code TEXT PRIMARY KEY, pct REAL, flat REAL, free_ship INTEGER NOT NULL DEFAULT 0, cap REAL,
+  min_order REAL NOT NULL DEFAULT 0, label_en TEXT, label_hi TEXT, label_mr TEXT,
+  valid_from TEXT, valid_to TEXT, usage_limit INTEGER, used_count INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS addresses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT, phone TEXT,
+  pin TEXT, addr TEXT, city TEXT, state TEXT, landmark TEXT, is_default INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT UNIQUE, user_id INTEGER,
+  customer_name TEXT, phone TEXT, email TEXT, addr TEXT, vehicle TEXT,
+  subtotal REAL NOT NULL DEFAULT 0, discount REAL NOT NULL DEFAULT 0, fee REAL NOT NULL DEFAULT 0,
+  remote_fee REAL NOT NULL DEFAULT 0, total REAL NOT NULL DEFAULT 0, coupon_code TEXT,
+  payment_method TEXT NOT NULL DEFAULT 'cod', payment_status TEXT NOT NULL DEFAULT 'pending',
+  razorpay_order_id TEXT, razorpay_payment_id TEXT, order_status TEXT NOT NULL DEFAULT 'placed',
+  wa_optin INTEGER NOT NULL DEFAULT 1,
+  courier TEXT, tracking_no TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(order_status);
+CREATE TABLE IF NOT EXISTS order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, part_id TEXT, part_name TEXT,
+  oem TEXT, seller_id TEXT, seller_name TEXT, cond TEXT, price REAL NOT NULL, qty INTEGER NOT NULL DEFAULT 1,
+  FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS order_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, status TEXT, note TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS wishlist (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, part_id TEXT NOT NULL,
+  added_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE (user_id, part_id),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS admin_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, admin_id INTEGER, admin_name TEXT,
+  action TEXT NOT NULL, entity TEXT, entity_id TEXT, detail TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS idx_admin_log_time ON admin_log(created_at);

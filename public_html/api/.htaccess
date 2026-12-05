@@ -1,0 +1,17 @@
+# Fixit Drive — API routing + security
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^(.*)$ index.php [QSA,L]
+</IfModule>
+
+# pass Authorization header to PHP (CGI setups)
+<IfModule mod_setenvif.c>
+  SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+</IfModule>
+<IfModule mod_cgi.c>
+  CGIPassAuth On
+</IfModule>
+
+<FilesMatch "\.(json|sql|sqlite|db)$">
+  Require all denied
+</FilesMatch>
