@@ -45,6 +45,17 @@
       if (!j.ok) return;
       const c = j.catalog;
       DB.cats = c.cats; DB.carDB = c.carDB; DB.sellers = c.sellers; DB.parts = c.parts; DB.coupons = c.coupons;
+      // Persist offer identity across catalogue repricing and reordering.
+      const before = S.cart.length;
+      S.cart = S.cart.filter(line => {
+        const part = DB.parts.find(p => p.id === line.pid);
+        const index = part?.offers.findIndex(o => o.seller === line.seller && o.cond === line.cond) ?? -1;
+        if (index < 0) return false;
+        line.oi = index;
+        return true;
+      });
+      save();
+      if (S.cart.length < before) toast("Please reselect cart items whose dealer offer could not be confirmed.");
       SH.on = true; SH.otpDebug = !!j.otp_debug; SH.store = j.store;
       /* live mode: drop the demo ribbon + demo badge text */
       const rb = document.getElementById("demoRibbon");
@@ -112,7 +123,7 @@
       if (!items.length) return;
       const veh = activeVeh();
       const body = {
-        items,
+        items, expected_total_paise: Math.round(totals.total * 100),
         addr: Object.assign({ phone: S.co.phone }, S.co.addr || {}),
         pay: S.co.pay || "upi",
         coupon: S.coupon, vehicle: veh ? vehLabel(veh) : null, wa: !!S.co.wa,
@@ -129,7 +140,7 @@
       }
       if (!j.ok) {
         if (btn) { btn.disabled = false; btn.textContent = t("place_order"); }
-        const msg = { out_of_stock: "One of the items just went out of stock — please review your cart",
+        const msg = { quote_changed: "Prices changed. Refresh the catalogue and review your cart.", out_of_stock: "One of the items just went out of stock — please review your cart",
                       part_unavailable: "One of the items is no longer available" }[j.error] || ("Order failed: " + (j.error || "unknown"));
         toast("✕ " + msg, "bad"); return;
       }
