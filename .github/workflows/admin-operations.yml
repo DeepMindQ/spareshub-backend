@@ -1,0 +1,16 @@
+name: Admin operations
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PHP SQLite and multibyte support
+        run: sudo apt-get update && sudo apt-get install -y php-cli php-sqlite3 php-mbstring
+      - name: Validate PHP, JavaScript and admin workflows
+        run: |
+          find private public_html/api -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+          for script in public_html/admin/*.js; do node --check "$script"; done
+          python3 tests/admin_operations.py

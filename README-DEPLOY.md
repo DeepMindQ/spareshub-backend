@@ -307,3 +307,9 @@ seeder pattern).
 - `private/` is outside the web root + denied by `.htaccess`.
 - Recommended extras before scale: cPanel backup schedule, Cloudflare in front
   (free CDN + DDoS protection), and fail2ban-style rate limiting on /api/auth.
+
+### Admin employee access and dealer shipments
+
+Apply `private/upgrade-v5.sql` before deploying these PHP changes to an existing database. Fresh databases include the shipment table in both schema files. Existing order-level tracking remains available as historical information. Historical multi-dealer tracking must be matched to a dealer using fulfilment records.
+
+Sign in at `/admin/` as an existing administrator and open Employees to create a staff login, assign a role or deactivate an employee. Dispatch staff can read orders and dispatch paid seller parcels. Support and finance staff have order lookup access. Catalogue staff can maintain parts and offers. The owner retains employee management and configuration permissions. The authenticated order response includes a `shipments` array keyed by each entry's `seller_id`.

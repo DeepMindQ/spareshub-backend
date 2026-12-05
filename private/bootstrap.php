@@ -176,9 +176,9 @@ function require_user(): array {
     if (!$u) fail('unauthorized', 401);
     return $u;
 }
-function require_admin(): array {
+function require_admin(string ...$allowedRoles): array {
     $u = require_user();
-    if ($u['role'] !== 'admin') fail('forbidden', 403);
+    if ($u['role'] !== 'admin' && !in_array($u['role'], $allowedRoles, true)) fail('forbidden', 403);
     return $u;
 }
 

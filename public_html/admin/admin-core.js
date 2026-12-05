@@ -4,6 +4,7 @@
 /* ================= i18n ================= */
 const I18N = {
 en: {
+  nav_employees: "Employees",
   app: "Admin",
   nav_over: "Overview", nav_manage: "Manage", nav_system: "System",
   nav_dash: "Dashboard", nav_orders: "Orders", nav_products: "Products", nav_sellers: "Sellers",
@@ -82,6 +83,7 @@ en: {
   no_offers: "No offers yet — add the first seller offer.", all_cond: "All conditions",
 },
 hi: {
+  nav_employees: "कर्मचारी",
   app: "एडमिन",
   nav_over: "अवलोकन", nav_manage: "प्रबंधन", nav_system: "सिस्टम",
   nav_dash: "डैशबोर्ड", nav_orders: "ऑर्डर", nav_products: "उत्पाद", nav_sellers: "विक्रेता",
@@ -160,6 +162,7 @@ hi: {
   no_offers: "अभी कोई ऑफ़र नहीं — पहला विक्रेता ऑफ़र जोड़ें।", all_cond: "सभी स्थितियाँ",
 },
 mr: {
+  nav_employees: "कर्मचारी",
   app: "अ‍ॅडमिन",
   nav_over: "आढावा", nav_manage: "व्यवस्थापन", nav_system: "प्रणाली",
   nav_dash: "डॅशबोर्ड", nav_orders: "ऑर्डर", nav_products: "उत्पादने", nav_sellers: "विक्रेते",
@@ -319,6 +322,8 @@ function dShort(s) { const d = new Date(String(s).replace(" ", "T") + (String(s)
 function dFull(s)  { const d = new Date(String(s).replace(" ", "T") + (String(s).includes("Z") ? "" : "Z")); return isNaN(d) ? esc(s) : d.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }); }
 
 /* ================= shell ================= */
+const STAFF_TABS = { dispatch: ["orders"], catalogue: ["products"], finance: ["orders"], support: ["orders"] };
+function consoleTabs(role) { return role === "admin" ? NAV.filter(n => n.id).map(n => n.id) : (Object.hasOwn(STAFF_TABS, role) ? STAFF_TABS[role] : []); }
 const NAV = [
   { group: "nav_over" },
   { id: "dash",     icon: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>' },
@@ -329,6 +334,7 @@ const NAV = [
   { id: "coupons",  icon: '<path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-6Z"/><path d="M13 5v14" stroke-dasharray="2 2"/>' },
   { id: "customers",icon: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>' },
   { group: "nav_system" },
+  { id: "employees", icon: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>' },
   { id: "settings", icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>' },
   { id: "log",      icon: '<path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/>' },
 ];
@@ -339,6 +345,7 @@ function renderSidebar() {
   let h = "";
   for (const n of NAV) {
     if (n.group) { h += `<div class="sb-group">${esc(t(n.group))}</div>`; continue; }
+    if (!ME || !consoleTabs(ME.role).includes(n.id)) continue;
     const cnt = (n.id === "orders" && TODO_COUNTS.placed) ? `<span class="cnt">${TODO_COUNTS.placed}</span>` : "";
     h += `<button class="sb-item${ROUTE === n.id ? " on" : ""}" data-r="${n.id}">
       <svg viewBox="0 0 24 24">${n.icon}</svg><span>${esc(t("nav_" + n.id))}</span>${cnt}</button>`;
@@ -374,11 +381,14 @@ function renderTop() {
 
 let ROUTE = "dash";
 function load(tab) {
+  if (!ME) return;
+  const allowed = consoleTabs(ME.role);
+  if (!allowed.includes(tab)) tab = allowed[0];
   ROUTE = tab;
   renderSidebar(); renderTop();
   $("#main").innerHTML = SKELETON;
   const fn = { dash: viewDash, orders: viewOrders, products: viewProducts, sellers: viewSellers,
-               coupons: viewCoupons, customers: viewCustomers, settings: viewSettings, log: viewLog }[tab];
+               coupons: viewCoupons, customers: viewCustomers, settings: viewSettings, employees: viewEmployees, log: viewLog }[tab];
   if (!fn) { location.hash = "#/dash"; return; }
   Promise.resolve().then(fn).catch(e => { $("#main").innerHTML = `<div class="card panel"><div class="err">${esc(t("error_occurred"))}${esc(e.message)}</div></div>`; });
 }
@@ -401,7 +411,7 @@ async function enter() {
   renderSidebar();
   const r = (location.hash || "#/dash").replace(/^#\//, "") || "dash";
   try {
-    const s = await apiSoft("/admin/stats");
+    const s = ME.role === "admin" ? await apiSoft("/admin/stats") : null;
     TODO_COUNTS = (s && s.stats && s.stats.todo) || {};
     renderSidebar();
   } catch (e) { /* non-fatal */ }
@@ -421,7 +431,7 @@ $("#loginForm").addEventListener("submit", async e => {
   $("#liErr").textContent = "";
   try {
     const j = await api("/auth/login", { method: "POST", body: JSON.stringify({ login: $("#liEmail").value.trim(), password: $("#liPass").value }) });
-    if (j.user.role !== "admin") { $("#liErr").textContent = t("lg_notadmin"); return; }
+    if (!consoleTabs(j.user.role).length) { $("#liErr").textContent = t("lg_notadmin"); return; }
     TOKEN = j.token; ME = j.user;
     localStorage.setItem("fd_admin_token", TOKEN);
     enter();
@@ -457,6 +467,7 @@ function pagerHtml(p, pages) {
 async function dlCsv(type, qs = "") {
   try {
     const res = await fetch(`${API}/admin/export?type=${type}${qs}`, { headers: { Authorization: "Bearer " + TOKEN } });
+    if (!res.ok) throw new Error(String(res.status));
     const blob = await res.blob();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -473,7 +484,7 @@ renderLang();
   if (TOKEN) {
     try {
       const j = await api("/me");
-      if (j.user.role === "admin") { ME = j.user; enter(); return; }
+      if (consoleTabs(j.user.role).length) { ME = j.user; enter(); return; }
     } catch (e) { if (e.message === "unauthorized") { /* already logged out */ } }
     logout();
   } else renderLogin();

@@ -136,3 +136,12 @@ CREATE TABLE IF NOT EXISTS seller_promos (
   max_discount REAL, used_count INTEGER NOT NULL DEFAULT 0, max_uses INTEGER,
   active INTEGER NOT NULL DEFAULT 1, starts_on TEXT, ends_on TEXT, created_at TEXT,
   UNIQUE (seller_id, code));
+CREATE TABLE IF NOT EXISTS order_shipments (
+  order_id INT NOT NULL,
+  seller_id VARCHAR(20) NOT NULL,
+  courier VARCHAR(60) NOT NULL,
+  tracking_no VARCHAR(60) NOT NULL,
+  shipped_at DATETIME NOT NULL,
+  PRIMARY KEY (order_id, seller_id),
+  FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+);

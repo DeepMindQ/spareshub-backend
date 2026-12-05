@@ -221,7 +221,7 @@ function api_order_view(string $orderNo): void {
     $o = $st->fetch();
     if (!$o) fail('not_found', 404);
     $u = current_user();
-    $isOwner = $u && ((int)$o['user_id'] === (int)$u['id'] || $u['role'] === 'admin');
+    $isOwner = $u && ((int)$o['user_id'] === (int)$u['id'] || in_array($u['role'], ['admin','dispatch','support','finance'], true));
     if (!$isOwner) fail('forbidden', 403);
     ok_out(['order' => order_to_api($o)]);
 }

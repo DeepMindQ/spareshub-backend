@@ -138,7 +138,10 @@ function api_me_update(): void {
     $pdo->prepare('UPDATE users SET name = ?, email = ? WHERE id = ?')->execute([$name, $email ?: null, $u['id']]);
     if (!empty($in['password'])) {
         if (strlen((string)$in['password']) < 8) fail('weak_password');
-        if ($u['password_hash'] && !password_verify((string)($in['current_password'] ?? ''), $u['password_hash']))
+        $hash = $pdo->prepare('SELECT password_hash FROM users WHERE id = ?');
+        $hash->execute([$u['id']]);
+        $storedHash = $hash->fetchColumn();
+        if ($storedHash && !password_verify((string)($in['current_password'] ?? ''), $storedHash))
             fail('current_password_required', 403);
         $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
             ->execute([password_hash((string)$in['password'], PASSWORD_DEFAULT), $u['id']]);
@@ -176,7 +179,7 @@ function order_to_api(array $o): array {
     $statusMap = ['placed' => 1, 'confirmed' => 2, 'packed' => 2, 'shipped' => 3, 'delivered' => 5, 'cancelled' => 0];
     return ['id' => $o['order_no'], 'oid' => (int)$o['id'],
             'date' => date('d M Y', strtotime($o['created_at'] . ' UTC')),
-            'items' => $items, 'status' => $statusMap[$o['order_status']] ?? 1,
+            'shipments' => order_shipments((int)$o['id']), 'items' => $items, 'status' => $statusMap[$o['order_status']] ?? 1,
             'status_label' => $o['order_status'], 'payment_status' => $o['payment_status'],
             'total' => (float)$o['total'], 'subtotal' => (float)$o['subtotal'], 'discount' => (float)$o['discount'],
             'fee' => (float)$o['fee'], 'remote_fee' => (float)$o['remote_fee'],

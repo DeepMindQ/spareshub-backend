@@ -13,6 +13,8 @@ if (!defined('SH_PRV')) { http_response_code(500); header('Content-Type: applica
 require SH_PRV . '/api/catalog.php';
 require SH_PRV . '/api/auth.php';
 require SH_PRV . '/api/orders.php';
+require SH_PRV . '/api/shipments.php';
+require SH_PRV . '/api/employees.php';
 require SH_PRV . '/api/admin.php';
 require SH_PRV . '/api/dealer.php';
 
@@ -76,6 +78,8 @@ try {
         case $route === 'returns' && $method === 'POST':      api_return_request(); break;
 
         /* admin */
+        case $route === 'admin/employees': api_admin_employees(); break;
+        case $a === 'admin' && $b === 'dispatch' && ctype_digit($c): api_admin_dispatch((int)$c); break;
         case $route === 'admin/stats':                        api_admin_stats(); break;
         case $route === 'admin/series':                       api_admin_series(); break;
         case $route === 'admin/orders' && $method === 'GET':  api_admin_orders(); break;
