@@ -20,13 +20,16 @@ $expired = 0;
 foreach ($st->fetchAll() as $o) {
     $pdo->beginTransaction();
     try {
+        $claim = $pdo->prepare("UPDATE orders SET order_status='cancelled',payment_status='failed',updated_at=? WHERE id=? AND payment_status='pending' AND order_status='placed'");
+        $claim->execute([$now,$o['id']]);
+        if (!$claim->rowCount()) { $pdo->rollBack(); continue; }
         $items = $pdo->prepare('SELECT part_id, seller_id, cond, qty FROM order_items WHERE order_id = ?');
         $items->execute([$o['id']]);
         foreach ($items->fetchAll() as $it) {
             $pdo->prepare('UPDATE offers SET stock = stock + ? WHERE part_id = ? AND seller_id = ? AND cond = ?')
                 ->execute([$it['qty'], $it['part_id'], $it['seller_id'], $it['cond']]);
         }
-        $pdo->prepare("UPDATE orders SET order_status = 'cancelled', payment_status = 'failed', updated_at = ? WHERE id = ?")->execute([$now, $o['id']]);
+
         $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
             ->execute([$o['id'], 'cancelled', 'Auto-cancelled: payment not completed in 60 minutes', $now]);
         $pdo->commit(); $expired++;
@@ -36,7 +39,9 @@ echo "expired unpaid orders: $expired\n";
 
 /* 2. purge OTPs */
 $cutoff2 = gmdate('Y-m-d H:i:s', time() - 86400);
-$n = $pdo->exec('DELETE FROM otp_codes WHERE expires_at < ?');
+$delete = $pdo->prepare('DELETE FROM otp_codes WHERE expires_at < ?');
+$delete->execute([$cutoff2]);
+$n = $delete->rowCount();
 echo "old otp codes purged: $n\n";
 
 echo "cron done at $now\n";
