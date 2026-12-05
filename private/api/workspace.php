@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/inventory.php';
 function ws_query(string $query, array $params = []): PDOStatement {
     $st = db()->prepare($query);
     $st->execute($params);
@@ -46,6 +47,7 @@ function api_workspace(string $op): void {
     $u=require_user(); $role=$u['role'];
     ws_role($u,['admin','dealer','catalog','finance','dispatch']);
     $app=$role==='dealer'?ws_query('SELECT * FROM dealer_applications WHERE user_id=?',[$u['id']])->fetch():null;
+    if (in_array($op,['inventory','request_price','request_master','review_change'],true)) inventory_change($op,$in,$u,$app);
     if ($op==='overview') {
         $out=['role'=>$role,'application'=>$app];
         if ($role==='admin') {
@@ -59,7 +61,7 @@ function api_workspace(string $op): void {
         }
         if ($role==='dispatch') $out['queue']=ws_query("SELECT order_no,order_status FROM orders WHERE payment_status='paid' AND order_status IN ('confirmed','packed') ORDER BY id DESC LIMIT 100")->fetchAll();
         if ($role==='finance') $out['payments']=ws_query("SELECT order_no,total,payment_method,payment_status FROM orders ORDER BY id DESC LIMIT 100")->fetchAll();
-        ok_out($out);
+        ok_out($out + inventory_overview($u,$app));
     }
     if ($op==='employee' || $op==='access') {
         ws_role($u,['admin']); $next=ws_staff_role($in);
