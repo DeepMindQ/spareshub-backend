@@ -43,7 +43,12 @@ function api_order_create(): void {
     $items = normalize_items($in['items'] ?? []);
     if (!$items) fail('empty_cart');
     $addr = $in['addr'] ?? [];
-    $pay = in_array($in['pay'] ?? 'cod', ['cod', 'upi', 'card', 'nb'], true) ? ($in['pay'] ?? 'cod') : 'cod';
+    $pay = $in['pay'] ?? null;
+    if (!in_array($pay, ['upi','card','nb'], true)) fail('prepaid_method_required', 422);
+    $rzpCfg = $GLOBALS['SH_CFG']['razorpay'] ?? [];
+    if (empty($rzpCfg['key_id']) || empty($rzpCfg['key_secret']) || empty($rzpCfg['webhook_secret'])) {
+        fail('online_payments_unavailable', 503);
+    }
     $pin = preg_replace('/\D+/', '', (string)($addr['pin'] ?? ''));
 
     $name = trim((string)($addr['name'] ?? ''));
@@ -57,19 +62,9 @@ function api_order_create(): void {
     if (isset($r['error'])) fail($r['error'], 409, ['part' => $r['part'] ?? null]);
 
     $pdo = db(); $now = now_utc();
-    $rzpCfg = $GLOBALS['SH_CFG']['razorpay'] ?? [];
-    $online = $pay !== 'cod';
-    $payMethod = 'cod';
-    $rzpOrder = null;
-    if ($online && !empty($rzpCfg['key_id']) && !empty($rzpCfg['key_secret'])) {
-        $payMethod = 'razorpay';
-        $rzpOrder = razorpay_create_order(round($r['total'] * 100), $u['email'] ?? null, $phone);
-        if (!$rzpOrder) fail('payment_gateway_error', 502);
-    } elseif ($online) {
-        /* gateway not configured yet: record as pay-on-delivery */
-        $payMethod = 'cod';
-        $pay = 'cod';
-    }
+    $payMethod = 'razorpay';
+    $rzpOrder = razorpay_create_order((int) round($r['total'] * 100), $u['email'] ?? null, $phone);
+    if (empty($rzpOrder['id'])) fail('payment_gateway_error', 502);
 
     $pdo->beginTransaction();
     try {
@@ -95,7 +90,7 @@ function api_order_create(): void {
             $stI->execute([$oid, $l['pid'], $p ? $p['name'] : $l['name'], $p ? $p['oem'] : '', $l['seller'], $s ? $s['name'] : '', $l['cond'], $l['price'], $l['qty']]);
         }
         $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
-            ->execute([$oid, 'placed', 'Order placed' . ($payMethod === 'razorpay' ? ' — awaiting online payment' : ' (cash on delivery)'), $now]);
+            ->execute([$oid, 'placed', 'Order placed — awaiting online payment', $now]);
         if (!empty($r['coupon'])) {
             $pdo->prepare('UPDATE coupons SET used_count = used_count + 1 WHERE code = ?')->execute([$r['coupon']]);
         }
@@ -133,14 +128,10 @@ function api_pay_verify(): void {
     $st->execute([(string)($in['order_no'] ?? ''), (string)($in['razorpay_order_id'] ?? '')]);
     $o = $st->fetch();
     if (!$o) fail('order_not_found', 404);
-    if ($o['payment_status'] !== 'paid') {
-        $pdo->prepare("UPDATE orders SET payment_status = 'paid', order_status = 'confirmed', razorpay_payment_id = ?, updated_at = ? WHERE id = ?")
-            ->execute([(string)($in['razorpay_payment_id'] ?? ''), $now, $o['id']]);
-        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
-            ->execute([$o['id'], 'confirmed', 'Payment received online (Razorpay)', $now]);
-    }
-    $st = $pdo->prepare('SELECT * FROM orders WHERE id = ?'); $st->execute([$o['id']]);
-    ok_out(['order' => order_to_api($st->fetch())]);
+    $u = require_user();
+    if ((int)$u['id'] !== (int)$o['user_id']) fail('forbidden', 403);
+    // The checkout signature identifies this payment. Capture is confirmed by webhook.
+    ok_out(['order' => order_to_api($o), 'captured' => $o['payment_status'] === 'paid']);
 }
 
 /* POST /api/pay/webhook — Razorpay webhook (configure in dashboard: /api/pay/webhook) */
@@ -161,11 +152,22 @@ function api_pay_webhook(): void {
     $st = $pdo->prepare('SELECT * FROM orders WHERE razorpay_order_id = ?');
     $st->execute([$rzo]);
     $o = $st->fetch();
-    if ($o && $o['payment_status'] !== 'paid') {
-        $pdo->prepare("UPDATE orders SET payment_status = 'paid', order_status = 'confirmed', razorpay_payment_id = ?, updated_at = ? WHERE id = ?")
-            ->execute([$rzp, $now, $o['id']]);
-        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
-            ->execute([$o['id'], 'confirmed', 'Payment captured (webhook)', $now]);
+    if ($o) {
+        $payment = $ev['payload']['payment']['entity'] ?? [];
+        if (!$rzp || ($payment['status'] ?? '') !== 'captured' || ($payment['currency'] ?? '') !== 'INR'
+            || ($payment['amount'] ?? null) !== (int)round((float)$o['total'] * 100)) fail('capture_mismatch', 409);
+        $pdo->beginTransaction();
+        try {
+            $update = $pdo->prepare("UPDATE orders SET payment_status='paid', order_status='confirmed', razorpay_payment_id=?, updated_at=? WHERE id=? AND payment_status='pending' AND order_status='placed'");
+            $update->execute([$rzp,$now,$o['id']]);
+            if ($update->rowCount()) {
+                $pdo->prepare('INSERT INTO order_events (order_id,status,note,created_at) VALUES (?,?,?,?)')->execute([$o['id'],'confirmed','Captured payment verified',$now]);
+            } else {
+                $review = $pdo->prepare("UPDATE orders SET payment_status='review',razorpay_payment_id=?,updated_at=? WHERE id=? AND order_status='cancelled' AND payment_status IN ('failed','pending')");
+                $review->execute([$rzp,$now,$o['id']]);
+            }
+            $pdo->commit();
+        } catch(Throwable $e) { $pdo->rollBack(); throw $e; }
     }
     ok_out(['processed' => true]);
 }
