@@ -35,16 +35,17 @@ function api_bootstrap(): void {
     }
 
     $parts = [];
-    $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name FROM offers o LEFT JOIN sellers s ON s.id = o.seller_id WHERE o.part_id = ? ORDER BY o.price');
+    $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name FROM offers o LEFT JOIN sellers s ON s.id = o.seller_id WHERE o.part_id = ? ORDER BY o.paused, o.price');
     $stF = $pdo->prepare('SELECT brand, model FROM fitment WHERE part_id = ?');
     foreach ($pdo->query('SELECT * FROM parts WHERE is_active = 1 ORDER BY id') as $p) {
         $stO->execute([$p['id']]);
         $offers = []; $from = null;
         foreach ($stO->fetchAll() as $o) {
-            if ($from === null || (float)$o['price'] < $from) $from = (float)$o['price'];
+            if ((int)$o['paused']) { $o['stock']=0; $o['preorder']=0; }
+            if (!(int)$o['paused'] && ($from === null || (float)$o['price'] < $from)) $from = (float)$o['price'];
             $offers[] = ['seller' => $o['seller_id'], 'cond' => $o['cond'], 'price' => (float)$o['price'],
-                         'stock' => (int)$o['stock'], 'low' => (int)$o['stock'] <= 5, 'eta' => (int)$o['eta'],
-                         'wty' => $o['wty'], 'preorder' => (bool)$o['preorder'], 'insp' => null];
+                         'stock' => $o['paused'] ? 0 : (int)$o['stock'], 'low' => (int)$o['stock'] <= 5, 'eta' => (int)$o['eta'],
+                         'wty' => $o['wty'], 'preorder' => !$o['paused'] && (bool)$o['preorder'], 'insp' => null];
         }
         $stF->execute([$p['id']]);
         $fits = [];
@@ -118,12 +119,12 @@ function api_product_detail(string $id): void {
     $p = $st->fetch();
     if (!$p) fail('not_found', 404);
     $offers = [];
-    $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name, s.rating AS seller_rating FROM offers o LEFT JOIN sellers s ON s.id = o.seller_id WHERE o.part_id = ? ORDER BY o.price');
+    $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name, s.rating AS seller_rating FROM offers o LEFT JOIN sellers s ON s.id = o.seller_id WHERE o.part_id = ? ORDER BY o.paused, o.price');
     $stO->execute([$id]);
     foreach ($stO->fetchAll() as $o)
         $offers[] = ['seller' => $o['seller_id'], 'seller_name' => $o['seller_name'], 'cond' => $o['cond'],
-                     'price' => (float)$o['price'], 'stock' => (int)$o['stock'], 'eta' => (int)$o['eta'],
-                     'wty' => $o['wty'], 'preorder' => (bool)$o['preorder']];
+                     'price' => (float)$o['price'], 'stock' => $o['paused'] ? 0 : (int)$o['stock'], 'eta' => (int)$o['eta'],
+                     'wty' => $o['wty'], 'preorder' => !$o['paused'] && (bool)$o['preorder']];
     $fits = [];
     $stF = $pdo->prepare('SELECT brand, model FROM fitment WHERE part_id = ?');
     $stF->execute([$id]);
