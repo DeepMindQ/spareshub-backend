@@ -56,6 +56,116 @@ try {
 } catch (Throwable $e) { /* index already exists or dup emails present */ }
 echo "[1c] v3 columns ensured (sellers.email/password_hash — dealer portal login)\n";
 
+/* ---- self-upgrade: v4 dealer suite columns + tables (idempotent, best effort) ---- */
+$up4_cols = $driver === 'mysql' ? [
+    'ALTER TABLE sellers ADD COLUMN gstin VARCHAR(24) NULL',
+    'ALTER TABLE sellers ADD COLUMN pan VARCHAR(16) NULL',
+    'ALTER TABLE sellers ADD COLUMN phone VARCHAR(20) NULL',
+    'ALTER TABLE sellers ADD COLUMN addr VARCHAR(255) NULL',
+    'ALTER TABLE sellers ADD COLUMN bank_name VARCHAR(120) NULL',
+    'ALTER TABLE sellers ADD COLUMN bank_acct VARCHAR(34) NULL',
+    'ALTER TABLE sellers ADD COLUMN bank_ifsc VARCHAR(16) NULL',
+    'ALTER TABLE sellers ADD COLUMN upi_id VARCHAR(80) NULL',
+    'ALTER TABLE sellers ADD COLUMN vacation INT NOT NULL DEFAULT 0',
+    'ALTER TABLE sellers ADD COLUMN shop_tag VARCHAR(160) NULL',
+    'ALTER TABLE parts ADD COLUMN hsn VARCHAR(12) NULL',
+    'ALTER TABLE offers ADD COLUMN views INT NOT NULL DEFAULT 0',
+    'ALTER TABLE offers ADD COLUMN low_th INT NOT NULL DEFAULT 5',
+] : [
+    'ALTER TABLE sellers ADD COLUMN gstin TEXT',
+    'ALTER TABLE sellers ADD COLUMN pan TEXT',
+    'ALTER TABLE sellers ADD COLUMN phone TEXT',
+    'ALTER TABLE sellers ADD COLUMN addr TEXT',
+    'ALTER TABLE sellers ADD COLUMN bank_name TEXT',
+    'ALTER TABLE sellers ADD COLUMN bank_acct TEXT',
+    'ALTER TABLE sellers ADD COLUMN bank_ifsc TEXT',
+    'ALTER TABLE sellers ADD COLUMN upi_id TEXT',
+    'ALTER TABLE sellers ADD COLUMN vacation INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE sellers ADD COLUMN shop_tag TEXT',
+    'ALTER TABLE parts ADD COLUMN hsn TEXT',
+    'ALTER TABLE offers ADD COLUMN views INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE offers ADD COLUMN low_th INTEGER NOT NULL DEFAULT 5',
+];
+foreach ($up4_cols as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
+
+/* v4 tables (dual-driver DDL) */
+$v4_tables = ['dealer_returns', 'part_reviews', 'part_qa', 'dealer_notes', 'dealer_notifications', 'seller_promos'];
+$mysql_ddl = [
+ 'CREATE TABLE IF NOT EXISTS dealer_returns (
+  id INT AUTO_INCREMENT PRIMARY KEY, order_id INT NOT NULL, order_no VARCHAR(40) NULL,
+  seller_id VARCHAR(20) NOT NULL, user_id INT NULL, customer_name VARCHAR(150) NULL,
+  part_id VARCHAR(30) NULL, part_name VARCHAR(200) NULL, cond VARCHAR(8) NULL, qty INT NOT NULL DEFAULT 1,
+  amount DOUBLE NOT NULL DEFAULT 0, kind VARCHAR(8) NOT NULL DEFAULT \'return\',
+  reason VARCHAR(255) NULL, comment TEXT NULL, status VARCHAR(12) NOT NULL DEFAULT \'requested\',
+  refund DOUBLE NULL, created_at DATETIME NULL, resolved_at DATETIME NULL,
+  KEY idx_dr_seller (seller_id, status), KEY idx_dr_order (order_id))',
+ 'CREATE TABLE IF NOT EXISTS part_reviews (
+  id INT AUTO_INCREMENT PRIMARY KEY, part_id VARCHAR(30) NOT NULL, seller_id VARCHAR(20) NOT NULL,
+  user_id INT NULL, author VARCHAR(150) NULL, order_no VARCHAR(40) NULL, rating INT NOT NULL DEFAULT 5,
+  title VARCHAR(180) NULL, body TEXT NULL, reply TEXT NULL, reply_at DATETIME NULL,
+  status VARCHAR(10) NOT NULL DEFAULT \'visible\', created_at DATETIME NULL,
+  KEY idx_pr_part (part_id, status), KEY idx_pr_seller (seller_id, status))',
+ 'CREATE TABLE IF NOT EXISTS part_qa (
+  id INT AUTO_INCREMENT PRIMARY KEY, part_id VARCHAR(30) NOT NULL, seller_id VARCHAR(20) NOT NULL,
+  user_id INT NULL, author VARCHAR(150) NULL, question TEXT NOT NULL,
+  answer TEXT NULL, answered_at DATETIME NULL, created_at DATETIME NULL,
+  KEY idx_pq_part (part_id), KEY idx_pq_seller (seller_id, answered_at))',
+ 'CREATE TABLE IF NOT EXISTS dealer_notes (
+  id INT AUTO_INCREMENT PRIMARY KEY, order_id INT NOT NULL, seller_id VARCHAR(20) NOT NULL,
+  author_kind VARCHAR(8) NOT NULL DEFAULT \'dealer\', author VARCHAR(150) NULL, body TEXT NOT NULL,
+  created_at DATETIME NULL, KEY idx_dn_order (order_id))',
+ 'CREATE TABLE IF NOT EXISTS dealer_notifications (
+  id INT AUTO_INCREMENT PRIMARY KEY, seller_id VARCHAR(20) NOT NULL, kind VARCHAR(24) NOT NULL,
+  title VARCHAR(180) NOT NULL, body VARCHAR(255) NULL, link VARCHAR(80) NULL,
+  is_read INT NOT NULL DEFAULT 0, created_at DATETIME NULL, KEY idx_dn (seller_id, is_read, id))',
+ 'CREATE TABLE IF NOT EXISTS seller_promos (
+  id INT AUTO_INCREMENT PRIMARY KEY, seller_id VARCHAR(20) NOT NULL, code VARCHAR(24) NOT NULL,
+  kind VARCHAR(6) NOT NULL DEFAULT \'pct\', value DOUBLE NOT NULL, min_order DOUBLE NOT NULL DEFAULT 0,
+  max_discount DOUBLE NULL, used_count INT NOT NULL DEFAULT 0, max_uses INT NULL,
+  active INT NOT NULL DEFAULT 1, starts_on DATE NULL, ends_on DATE NULL, created_at DATETIME NULL,
+  UNIQUE KEY idx_sp_code (seller_id, code))',
+];
+$sqlite_ddl = [
+ 'CREATE TABLE IF NOT EXISTS dealer_returns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, order_no TEXT,
+  seller_id TEXT NOT NULL, user_id INTEGER, customer_name TEXT,
+  part_id TEXT, part_name TEXT, cond TEXT, qty INTEGER NOT NULL DEFAULT 1,
+  amount REAL NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT \'return\',
+  reason TEXT, comment TEXT, status TEXT NOT NULL DEFAULT \'requested\',
+  refund REAL, created_at TEXT, resolved_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_dr_seller ON dealer_returns(seller_id, status)',
+ 'CREATE TABLE IF NOT EXISTS part_reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, part_id TEXT NOT NULL, seller_id TEXT NOT NULL,
+  user_id INTEGER, author TEXT, order_no TEXT, rating INTEGER NOT NULL DEFAULT 5,
+  title TEXT, body TEXT, reply TEXT, reply_at TEXT,
+  status TEXT NOT NULL DEFAULT \'visible\', created_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_pr_part ON part_reviews(part_id, status)',
+ 'CREATE INDEX IF NOT EXISTS idx_pr_seller ON part_reviews(seller_id, status)',
+ 'CREATE TABLE IF NOT EXISTS part_qa (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, part_id TEXT NOT NULL, seller_id TEXT NOT NULL,
+  user_id INTEGER, author TEXT, question TEXT NOT NULL,
+  answer TEXT, answered_at TEXT, created_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_pq_part ON part_qa(part_id)',
+ 'CREATE INDEX IF NOT EXISTS idx_pq_seller ON part_qa(seller_id, answered_at)',
+ 'CREATE TABLE IF NOT EXISTS dealer_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, seller_id TEXT NOT NULL,
+  author_kind TEXT NOT NULL DEFAULT \'dealer\', author TEXT, body TEXT NOT NULL, created_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_dn_order ON dealer_notes(order_id)',
+ 'CREATE TABLE IF NOT EXISTS dealer_notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, seller_id TEXT NOT NULL, kind TEXT NOT NULL,
+  title TEXT NOT NULL, body TEXT, link TEXT,
+  is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_dn ON dealer_notifications(seller_id, is_read, id)',
+ 'CREATE TABLE IF NOT EXISTS seller_promos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, seller_id TEXT NOT NULL, code TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT \'pct\', value REAL NOT NULL, min_order REAL NOT NULL DEFAULT 0,
+  max_discount REAL, used_count INTEGER NOT NULL DEFAULT 0, max_uses INTEGER,
+  active INTEGER NOT NULL DEFAULT 1, starts_on TEXT, ends_on TEXT, created_at TEXT,
+  UNIQUE (seller_id, code))',
+];
+foreach (($driver === 'mysql' ? $mysql_ddl : $sqlite_ddl) as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
+echo "[1d] v4 dealer suite ensured (business fields, returns, reviews, Q&A, notifications, promos)\n";
+
 $seedFile = __DIR__ . '/seed.json';
 if (!is_file($seedFile)) { echo "ERROR: seed.json not found\n"; exit(1); }
 $seed = json_decode(file_get_contents($seedFile), true);

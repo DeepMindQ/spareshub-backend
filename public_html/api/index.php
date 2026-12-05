@@ -66,6 +66,15 @@ try {
         case $route === 'wishlist' && $method === 'GET':      api_wishlist_get(); break;
         case $a === 'wishlist' && $b !== '' :                 api_wishlist_toggle($b); break;
 
+        /* public storefront v4: dealer shop, reviews, Q&A, view counter, returns */
+        case $a === 'shop' && $b !== '':                      api_shop($b); break;
+        case $a === 'reviews' && $b !== '' && $method === 'GET': api_reviews_public($b); break;
+        case $a === 'qa' && $b !== '' && $method === 'GET':   api_qa_public($b); break;
+        case $route === 'reviews' && $method === 'POST':      api_review_create(); break;
+        case $route === 'qa' && $method === 'POST':           api_qa_create(); break;
+        case $route === 'part_view' && $method === 'POST':    api_part_view(); break;
+        case $route === 'returns' && $method === 'POST':      api_return_request(); break;
+
         /* admin */
         case $route === 'admin/stats':                        api_admin_stats(); break;
         case $route === 'admin/series':                       api_admin_series(); break;
@@ -106,6 +115,28 @@ try {
         case $route === 'dealer/export':                      api_dealer_export(); break;
         case $route === 'dealer/profile':                     api_dealer_profile_update(); break;
         case $route === 'dealer/password' && $method === 'POST': api_dealer_password(); break;
+
+        /* dealer portal v4 */
+        case $route === 'dealer/notifications':               api_dealer_notifications(); break;
+        case $route === 'dealer/notifications_read' && $method === 'POST': api_dealer_notifications_read(); break;
+        case $route === 'dealer/returns':                     api_dealer_returns(); break;
+        case $route === 'dealer/return_action' && $method === 'POST': api_dealer_return_action(); break;
+        case $route === 'dealer/reviews':                     api_dealer_reviews(); break;
+        case $route === 'dealer/review_reply' && $method === 'POST': api_dealer_review_reply(); break;
+        case $route === 'dealer/enquiries':                   api_dealer_enquiries(); break;
+        case $route === 'dealer/enquiry_answer' && $method === 'POST': api_dealer_enquiry_answer(); break;
+        case $route === 'dealer/order_note' && $method === 'POST': api_dealer_order_note(); break;
+        case $route === 'dealer/analytics':                   api_dealer_analytics(); break;
+        case $route === 'dealer/bulk_template':               api_dealer_bulk_template(); break;
+        case $route === 'dealer/bulk_upload' && $method === 'POST': api_dealer_bulk_upload(); break;
+        case $route === 'dealer/bulk_update' && $method === 'POST': api_dealer_bulk_update(); break;
+        case $route === 'dealer/business':                    api_dealer_business(); break;
+        case $route === 'dealer/vacation' && $method === 'POST': api_dealer_vacation(); break;
+        case $route === 'dealer/promos' && $method === 'GET': api_dealer_promos(); break;
+        case $route === 'dealer/promos' && $method === 'POST': api_dealer_promo_save(); break;
+        case $a === 'dealer' && $b === 'promos' && $c !== '' && $method === 'DELETE': api_dealer_promo_delete($c); break;
+        case $route === 'dealer/tcs':                         api_dealer_tcs(); break;
+        case $route === 'dealer/invoice':                     api_dealer_invoice(); break;
 
         default: fail('not_found', 404);
     }

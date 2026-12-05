@@ -209,5 +209,261 @@ foreach ($plan as $idx => $status) {
 }
 $pdo->commit();
 echo "[4] demo orders: $nOrders  (paid ₹" . number_format($revPaid) . " / COD pending ₹" . number_format($revCod) . ")\n";
-echo "DONE. Demo data ready — open /admin/ and sign in as the admin.\n";
+/* ================= v4: dealer-suite demo data ================= */
+$pdo->beginTransaction();
+foreach (['dealer_returns', 'part_reviews', 'part_qa', 'dealer_notes', 'dealer_notifications', 'seller_promos'] as $t) {
+    $pdo->exec("DELETE FROM $t");
+    if ($driver === 'mysql') { try { $pdo->exec("ALTER TABLE $t AUTO_INCREMENT = 1"); } catch (Throwable $e) {} }
+}
+echo "[5] v4 tables cleared\n";
+
+/* ---- seller business / GST / bank / shop ---- */
+$biz = [
+  's1' => ['07AAECA1234F1Z5', 'AAECA1234F', '9810011122', 'Shop 12, Karol Bagh Auto Market, New Delhi 110005', 'HDFC Bank', '50100234567890', 'HDFC0000123', 'autocare@ybl', 'Genuine spares since 1998'],
+  's2' => ['27AABCU9603R1ZJ', 'AABCU9603R', '9820022233', 'Plot 4, Dalal Estate, Dadar West, Mumbai 400028', 'ICICI Bank', '002401234567', 'ICIC0000024', 'mmspares@okaxis', 'Mumbai\'s trusted parts house'],
+  's3' => ['27AAKCS4821M1ZX', 'AAKCS4821M', '9822033344', 'Survey 21, Bhosari MIDC, Pune 411026', 'State Bank of India', '38129401562371', 'SBIN0004211', 'punegenuine@ybl', 'OEM & OES parts specialist — 4.9 rated'],
+  's4' => ['33AAGCS7788K1Z2', 'AAGCS7788K', '9840044455', '18, GP Road Auto Bazaar, Chennai 600002', 'Axis Bank', '918020045612378', 'UTIB0000123', 'chennaiauto@ybl', 'South India parts hub'],
+  's5' => ['29AACCF1122P1Z8', 'AACCF1122P', '9880055566', '46, JC Road Auto Lane, Bengaluru 560002', 'Kotak Mahindra Bank', '77124567891234', 'KKBK0000456', 'bengalurucar@ybl', 'Car care experts'],
+];
+$stB = $pdo->prepare('UPDATE sellers SET gstin = ?, pan = ?, phone = ?, addr = ?, bank_name = ?, bank_acct = ?, bank_ifsc = ?, upi_id = ?, shop_tag = ? WHERE id = ?');
+foreach ($biz as $sid => $b) $stB->execute([$b[0], $b[1], $b[2], $b[3], $b[4], $b[5], $b[6], $b[7], $b[8], $sid]);
+/* everyone else: minimal profile */
+$pdo->exec("UPDATE sellers SET phone = '9800000000', addr = COALESCE(addr, city) WHERE gstin IS NULL");
+/* vacation demo: one small seller pauses shop */
+$pdo->exec('UPDATE sellers SET vacation = 0');
+$pdo->exec("UPDATE sellers SET vacation = 1, shop_tag = shop_tag WHERE id = 's7'");
+$stB2 = $pdo->prepare("UPDATE sellers SET shop_tag = 'Vacation until 20 Dec — orders resume after' WHERE id = 's7'");
+$stB2->execute();
+echo "[6] seller business/GST/bank + vacation (s7) set\n";
+
+/* ---- HSN codes by category (GST invoices) ---- */
+$hsnMap = [
+  'batteries' => '8507', 'tyres' => '4011', 'wheels' => '8708', 'rims' => '8708',
+  'oils' => '2710', 'lubricants' => '2710', 'lights' => '8512', 'lamps' => '8512',
+  'headlights' => '8512', 'mirrors' => '7007', 'glass' => '7007', 'wipers' => '8512',
+  'audio' => '8518', 'speakers' => '8518', 'seats' => '9401', 'covers' => '8708',
+  'brakes' => '8708', 'brake' => '8708', 'filters' => '8421', 'filter' => '8421',
+  'clutch' => '8708', 'suspension' => '8708', 'shocks' => '8708', 'engine' => '8409',
+  'belt' => '8708', 'spark' => '8511', 'plugs' => '8511', 'horns' => '8512',
+];
+$pdo->exec("UPDATE parts SET hsn = '8708'");
+$stH = $pdo->prepare('UPDATE parts SET hsn = ? WHERE LOWER(cat) LIKE ? OR LOWER(name) LIKE ?');
+foreach ($hsnMap as $k => $h) $stH->execute([$h, "%$k%", "%$k%"]);
+$nSpec = 0; foreach ($pdo->query("SELECT COUNT(*) c FROM parts WHERE hsn <> '8708'") as $rr) $nSpec = (int)$rr['c'];
+echo "[7] part HSN codes set ($nSpec specialised)\n";
+
+/* ---- listing views + low-stock thresholds ---- */
+$allOffers = $pdo->query('SELECT id FROM offers')->fetchAll();
+$stV = $pdo->prepare('UPDATE offers SET views = ?, low_th = ? WHERE id = ?');
+foreach ($allOffers as $o) {
+    $pop = rand(1, 100);
+    $views = $pop > 90 ? rand(900, 2400) : ($pop > 60 ? rand(250, 900) : rand(30, 250));
+    $stV->execute([$views, [3, 5, 5, 5, 8, 10][rand(0, 5)], (int)$o['id']]);
+}
+/* a few dramatic OOS for s3 to power stockout analytics */
+$pdo->exec("UPDATE offers SET stock = 0, views = views + 400 WHERE seller_id = 's3' AND part_id IN (SELECT part_id FROM order_items WHERE seller_id = 's3' GROUP BY part_id ORDER BY SUM(qty) DESC LIMIT 4) AND cond = 'OES'");
+echo "[8] offer views + thresholds set (" . count($allOffers) . " listings)\n";
+
+/* ---- product reviews (from delivered demo orders) ---- */
+$delivered = $pdo->query("SELECT oi.*, o.user_id, o.customer_name AS buyer, o.created_at AS placed_at, o.order_no
+                          FROM order_items oi JOIN orders o ON o.id = oi.order_id
+                          WHERE o.order_status = 'delivered' AND o.user_id IN (SELECT id FROM users WHERE email LIKE '%@fixitdemo.local')
+                          ORDER BY o.id DESC LIMIT 60")->fetchAll();
+shuffle($delivered);
+$reviewPool = [
+  [5, 'Perfect fit, genuine product', 'Matched my car perfectly. Packaging was sealed and the part had original markings. Fitted at my local garage in 20 minutes.'],
+  [5, 'Excellent quality', 'Finish is OEM-grade. Working flawlessly for three weeks now. Seller packed it very carefully with bubble wrap.'],
+  [4, 'Good part, slow delivery', 'Product quality is good and it fits well. Delivery took a day longer than the ETA shown, otherwise all fine.'],
+  [5, 'Value for money', 'Local shop quoted almost double. Same part, same warranty card inside the box. Very happy.'],
+  [4, 'Satisfied', 'Works as expected. The box was slightly dented but the part inside was intact. Would buy from this seller again.'],
+  [5, 'Original part confirmed', 'Scanned the QR on the box and it verified as genuine. Installation guide included. Great experience.'],
+  [3, 'Average experience', 'Part works but the finish could be better for the price. Customer support responded quickly though.'],
+  [4, 'Good but check fitment', 'Works fine on my model. Do confirm fitment with your variant before ordering — the seller answered my question within a few hours.'],
+  [5, 'Superb service', 'Ordered at night, delivered in two days to Pune. Bolt-on fit, no modifications needed. Highly recommended seller.'],
+  [2, 'Did not fit my variant', 'Part looked well made but did not fit my 2019 model despite the listing. Return pickup was arranged the next day and refund was quick.'],
+  [5, 'Genuine and well packed', 'Came with the manufacturer hologram. Perfect match with the old part I replaced.'],
+  [4, 'Decent aftermarket option', 'For the price this OEA part is great value. Finish is close to original. Happy with the purchase.'],
+];
+$replies = [
+  'Thank you for the detailed review! We stock only genuine and OES-grade parts. Hope to serve you again. — Team %s',
+  'Thanks for ordering from us. Your feedback helps other buyers choose the right part. — %s',
+  'We are sorry about the delay — the courier missed the pickup window. Glad the part fit well. — Team %s',
+];
+$stR = $pdo->prepare('INSERT INTO part_reviews (part_id, seller_id, user_id, author, order_no, rating, title, body, reply, reply_at, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+$nRev = 0;
+$seen = [];
+foreach (array_slice($delivered, 0, 26) as $d) {
+    $key = $d['user_id'] . '|' . $d['part_id'] . '|' . $d['seller_id'];
+    if (isset($seen[$key])) continue;
+    $seen[$key] = 1;
+    [$rt, $tt, $bb] = $reviewPool[$nRev % count($reviewPool)];
+    $when = strtotime((string)$d['placed_at']) + 4 * 86400 + rand(0, 3 * 86400);
+    $at = gmdate('Y-m-d H:i:s', $when);
+    $reply = null; $replyAt = null;
+    if ($rt >= 3 && $nRev % 5 !== 3) {   /* ~80% of 3★+ get replies */
+        $sNm = $pdo->prepare('SELECT name FROM sellers WHERE id = ?'); $sNm->execute([$d['seller_id']]);
+        $sn = $sNm->fetchColumn();
+        $reply = str_replace('%s', (string)$sn, $replies[$nRev % count($replies)]);
+        $replyAt = gmdate('Y-m-d H:i:s', $when + rand(4, 48) * 3600);
+    }
+    $stR->execute([$d['part_id'], $d['seller_id'], $d['user_id'], $d['buyer'], $d['order_no'], $rt, $tt, $bb, $reply, $replyAt, 'visible', $at]);
+    $nRev++;
+}
+/* deterministic: guarantee enough reviews on the DEMO dealer's listings */
+$s3revCount = 0; foreach ($seen as $k2 => $v2) { if (strpos($k2, '|') !== false && substr($k2, strrpos($k2, '|') + 1) === 's3') $s3revCount++; }
+if ($s3revCount < 10) {
+    $s3pids = $pdo->query("SELECT DISTINCT o.part_id FROM offers o JOIN parts p ON p.id = o.part_id
+                           WHERE o.seller_id = 's3' LIMIT 12")->fetchAll();
+    foreach ($s3pids as $pi => $pr) {
+        if ($s3revCount >= 12) break;
+        [$rt, $tt, $bb] = $reviewPool[($nRev + $pi) % count($reviewPool)];
+        $asker = $customers[array_rand($customers)];
+        $when = time() - rand(3, 25) * 86400;
+        $stR->execute([$pr['part_id'], 's3', $asker['id'], $asker['name'], null, $rt, $tt, $bb,
+                       $pi % 2 ? 'Thank you for ordering from Pune Genuine Parts Co. — we stock only genuine and OES parts.' : null,
+                       $pi % 2 ? gmdate('Y-m-d H:i:s', $when + rand(4, 40) * 3600) : null,
+                       'visible', gmdate('Y-m-d H:i:s', $when)]);
+        $nRev++; $s3revCount++;
+    }
+}
+echo "[9] product reviews: $nRev (demo dealer: $s3revCount)\n";
+
+/* ---- fitment Q&A (mix answered + pending; pending ones for the demo dealer) ---- */
+$qaPool = [
+  ['Will this fit a 2019 Maruti Swift VXi petrol?', 'Yes — it fits all Swift 2018-2021 petrol variants including VXi. Bolts on directly, no changes needed.'],
+  ['Does it fit Hyundai i20 Asta 2020 diesel?', 'Yes, compatible with the 2020 i20 diesel Asta. Please keep your old bolts for fitting.'],
+  ['Is this the original company part or aftermarket?', 'This is the OES (original equipment supplier) part — same company that supplies to the car maker, in their branded box.'],
+  ['What is the warranty on this item?', '6 months manufacturing warranty from the date of delivery. Keep the invoice from the box for claims.'],
+  ['Can I get this delivered to Nashik 422001?', 'Yes, we ship across Maharashtra with Delhivery. Delivery is typically 2-3 days to Nashik.'],
+  ['Does the price include GST?', 'Yes, all prices on Fixit Drive are inclusive of GST. The tax invoice is inside the package.'],
+  ['Is installation support available in Pune?', 'Yes — we can suggest a fitting partner near Bhosari. Most buyers install at their local garage in 20 minutes.'],
+  ['Will it fit Honda City 2017 VX petrol?', 'It fits the 2017 City VX petrol. Please double-check the variant sticker on your old part before ordering.'],
+  ['How long does delivery take to Nagpur?', 'Typically 3 working days via BlueDart. You will get the AWB on WhatsApp once dispatched.'],
+];
+$stQ = $pdo->prepare('INSERT INTO part_qa (part_id, seller_id, user_id, author, question, answer, answered_at, created_at) VALUES (?,?,?,?,?,?,?,?)');
+$askers = $customers;
+/* answered ones across sellers */
+$nQA = 0;
+$partsAll = $pdo->query("SELECT p.id, f.seller_id FROM parts p JOIN offers f ON f.part_id = p.id WHERE f.seller_id IN ('s2','s3','s5','s12') LIMIT 40")->fetchAll();
+shuffle($partsAll);
+foreach ($qaPool as $i => [$qq, $aa]) {
+    $p = $partsAll[$i] ?? null; if (!$p) break;
+    $asker = $askers[array_rand($askers)];
+    $when = time() - rand(3, 30) * 86400;
+    $answered = $i < 6;
+    $stQ->execute([$p['id'], $p['seller_id'], $asker['id'], $asker['name'], $qq,
+                   $answered ? $aa : null, $answered ? gmdate('Y-m-d H:i:s', $when + rand(2, 20) * 3600) : null,
+                   gmdate('Y-m-d H:i:s', $when)]);
+    $nQA++;
+}
+/* guarantee pending questions land on the demo dealer s3 */
+$pS3 = $pdo->query("SELECT p.id FROM parts p JOIN offers f ON f.part_id = p.id WHERE f.seller_id = 's3' LIMIT 8")->fetchAll();
+$pendingQs = [
+  'Will this fit a Tata Nexon XZ+ 2021 petrol?',
+  'Is the warranty valid if I install it at my own garage?',
+  'Do you provide the fitting kit and bolts with this part?',
+];
+foreach ($pendingQs as $i => $qq) {
+    $p = $pS3[$i] ?? null; if (!$p) break;
+    $asker = $askers[array_rand($askers)];
+    $stQ->execute([$p['id'], 's3', $asker['id'], $asker['name'], $qq, null, null, gmdate('Y-m-d H:i:s', time() - rand(1, 4) * 86400)]);
+    $nQA++;
+}
+echo "[10] fitment Q&A: $nQA (3+ pending for demo dealer)\n";
+
+/* ---- returns / RTO ---- */
+$retSpecHold = $retSpec = [
+  ['return', 'requested', 'Wrong part ordered', 'Ordered the rear variant, need the front one.'],
+  ['return', 'requested', 'Part did not fit my variant', 'Did not fit my 2019 model. Listing said compatible.'],
+  ['rto',    'requested', 'Customer unavailable at address', 'Three delivery attempts failed, courier returning.'],
+  ['return', 'approved',  'Changed mind', 'Found a cheaper local option.'],
+  ['return', 'received',  'Damaged in transit', 'Box was crushed on one side.'],
+  ['return', 'refunded',  'Did not fit my variant', 'Refund processed to source account.'],
+  ['return', 'rejected',  'Changed mind', 'Part was used/installed — not eligible per policy.'],
+];
+$retRows = $pdo->query("SELECT oi.*, o.order_no, o.customer_name AS buyer, o.created_at AS placed_at
+                        FROM order_items oi JOIN orders o ON o.id = oi.order_id
+                        WHERE o.order_status IN ('delivered','shipped') AND oi.seller_id = 's3'
+                        ORDER BY o.id DESC LIMIT 10")->fetchAll();
+/* deterministic: guarantee enough carrier orders for every return spec */
+$needMore = count($retSpecHold) - count($retRows);
+if ($needMore > 0) {
+    $s3pool = $pdo->query("SELECT o.part_id, o.cond, o.price, o.stock, p.name FROM offers o JOIN parts p ON p.id = o.part_id
+                           WHERE o.seller_id = 's3' AND o.stock > 0 LIMIT 12")->fetchAll();
+    $stO2 = $pdo->prepare('INSERT INTO orders (order_no, customer_name, phone, email, addr, subtotal, total, payment_method, payment_status, order_status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+    $stI2 = $pdo->prepare('INSERT INTO order_items (order_id, part_id, part_name, oem, seller_id, seller_name, cond, price, qty) VALUES (?,?,?,?,?,?,?,?,?)');
+    for ($k = 0; $k < $needMore && $k < count($s3pool); $k++) {
+        $po = $s3pool[$k];
+        $cust2 = $customers[array_rand($customers)];
+        $when2 = time() - rand(6, 30) * 86400;
+        $stO2->execute(['FDX-RET-' . (100 + $k), $cust2['name'], $cust2['phone'], $cust2['email'],
+                        json_encode(['city' => 'Pune', 'pin' => '411001'], JSON_UNESCAPED_UNICODE),
+                        (float)$po['price'], (float)$po['price'], 'cod', 'paid', 'delivered',
+                        gmdate('Y-m-d H:i:s', $when2), gmdate('Y-m-d H:i:s', $when2)]);
+        $rid = (int)$pdo->lastInsertId();
+        $stI2->execute([$rid, $po['part_id'], $po['name'], '', 's3', 'Pune Genuine Parts Co.', $po['cond'], (float)$po['price'], 1]);
+        $retRows[] = ['order_id' => $rid, 'order_no' => 'FDX-RET-' . (100 + $k), 'buyer' => $cust2['name'],
+                      'part_id' => $po['part_id'], 'part_name' => $po['name'], 'cond' => $po['cond'], 'qty' => 1, 'price' => (float)$po['price']];
+    }
+}
+$stRt = $pdo->prepare('INSERT INTO dealer_returns (order_id, order_no, seller_id, user_id, customer_name, part_id, part_name, cond, qty, amount, kind, reason, comment, status, refund, created_at, resolved_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+$nRet = 0;
+foreach ($retSpec as $i => $spec) {
+    $r = $retRows[$i] ?? null; if (!$r) break;
+    [$kind, $status, $reason, $comment] = $spec;
+    $when = time() - rand(1, 20) * 86400;
+    $resolved = in_array($status, ['approved', 'received', 'refunded', 'rejected'], true) ? gmdate('Y-m-d H:i:s', $when + rand(6, 60) * 3600) : null;
+    $refund = $status === 'refunded' ? round((float)$r['price'] * (int)$r['qty'], 2) : null;
+    $stRt->execute([$r['order_id'], $r['order_no'], 's3', null, $r['buyer'], $r['part_id'], $r['part_name'], $r['cond'], (int)$r['qty'],
+                    round((float)$r['price'] * (int)$r['qty'], 2), $kind, $reason, $comment, $status, $refund,
+                    gmdate('Y-m-d H:i:s', $when), $resolved]);
+    $nRet++;
+}
+echo "[11] returns/RTO for demo dealer: $nRet\n";
+
+/* ---- dealer notifications for s3 ---- */
+$notes = [
+  ['order',  'New order awaits your acceptance', 'Accept or reject within 24h to keep your response score.', '#/orders', 0, 2],
+  ['return', 'Return requested on brake pad set', 'Buyer says the part did not fit their variant.', '#/returns', 0, 4],
+  ['stock',  'Low stock: cabin air filter', 'Stock is 3 (threshold 5). Restock to stay buyable.', '#/listings', 0, 6],
+  ['price',  'Price undercut on clutch plate', 'A competing offer undercuts you. You were ₹2,150, the new lowest is ₹1,980.', '#/listings', 0, 8],
+  ['qa',     'New fitment question', 'Buyer asked: Will this fit a Tata Nexon XZ+ 2021 petrol?', '#/qa', 0, 9],
+  ['review', 'New 5★ review on your listing', '"Perfect fit, genuine product" — Aarav S.', '#/reviews', 0, 12],
+  ['payout', 'Payout of ₹18,340 released', 'T+7 settlement for orders delivered last week.', '#/payouts', 1, 16],
+  ['order',  'Order FDX-2210 delivered', 'COD collected. Settlement in T+7 days.', '#/orders', 1, 19],
+  ['stock',  'Out of stock: wiper blade set', 'This listing generated ₹4,200 in the last 30 days.', '#/listings', 0, 21],
+  ['review', 'New 3★ review awaiting your reply', '"Average experience — finish could be better."', '#/reviews', 0, 24],
+  ['qa',     'Fitment question answered', 'You answered a question on clutch plates. It is now live on the product page.', '#/qa', 1, 28],
+  ['system', 'Welcome to Dealer v4', 'Bulk CSV upload, returns, GST invoices and promotions are now available.', '#/dash', 1, 44],
+];
+$stN = $pdo->prepare('INSERT INTO dealer_notifications (seller_id, kind, title, body, link, is_read, created_at) VALUES (?,?,?,?,?,?,?)');
+foreach ($notes as $n) $stN->execute(['s3', $n[0], $n[1], $n[2], $n[3], $n[4], gmdate('Y-m-d H:i:s', time() - $n[5] * 3600)]);
+echo "[12] dealer notifications: " . count($notes) . "\n";
+
+/* ---- dealer promotions for s3 ---- */
+$stP = $pdo->prepare('INSERT INTO seller_promos (seller_id, code, kind, value, min_order, max_discount, used_count, max_uses, active, starts_on, ends_on, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+$stP->execute(['s3', 'PUNEGO5', 'pct', 5, 1500, 300, 24, null, 1, gmdate('Y-m-d', time() - 10 * 86400), gmdate('Y-m-d', time() + 20 * 86400), gmdate('Y-m-d H:i:s', time() - 10 * 86400)]);
+$stP->execute(['s3', 'OESFLAT100', 'flat', 100, 2000, null, 9, 200, 1, gmdate('Y-m-d', time() - 5 * 86400), gmdate('Y-m-d', time() + 9 * 86400), gmdate('Y-m-d H:i:s', time() - 5 * 86400)]);
+$stP->execute(['s3', 'WINTER10', 'pct', 10, 3000, 500, 31, 100, 1, gmdate('Y-m-d', time() - 2 * 86400), gmdate('Y-m-d', time() + 30 * 86400), gmdate('Y-m-d H:i:s', time() - 2 * 86400)]);
+echo "[13] dealer promotions: 3 (PUNEGO5, OESFLAT100, WINTER10)\n";
+
+/* ---- buyer <-> dealer message threads on 3 s3 orders ---- */
+$threads = $pdo->query("SELECT o.id, o.order_no, o.customer_name FROM orders o
+                        WHERE o.order_status IN ('confirmed','packed','shipped') AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.seller_id = 's3')
+                        ORDER BY o.id DESC LIMIT 3")->fetchAll();
+$stM = $pdo->prepare('INSERT INTO dealer_notes (order_id, seller_id, author_kind, author, body, created_at) VALUES (?,?,?,?,?,?)');
+$nMsg = 0;
+foreach ($threads as $i => $t) {
+    $when = time() - rand(4, 40) * 3600;
+    $stM->execute([$t['id'], 's3', 'customer', $t['customer_name'], 'Hi, can you ship this today? My mechanic is free this weekend.', gmdate('Y-m-d H:i:s', $when)]); $nMsg++;
+    $stM->execute([$t['id'], 's3', 'dealer', 'Pune Genuine Parts Co.', 'Yes, packing it now — it will be picked up by Delhivery this evening. You will get the AWB on WhatsApp.', gmdate('Y-m-d H:i:s', $when + 3600)]); $nMsg++;
+    if ($i === 0) {
+        $stM->execute([$t['id'], 's3', 'customer', $t['customer_name'], 'Perfect, thank you!', gmdate('Y-m-d H:i:s', $when + 5400)]); $nMsg++;
+    }
+}
+echo "[14] order message threads: $nMsg messages\n";
+
+$pdo->commit();
+echo "DONE. Demo data ready — open /admin/ and sign in as the admin.\nDealer portal: /dealer/ — sign in with the dealer email from config.php.\n";
+
 echo $is_web ? '</pre>' : '';

@@ -20,7 +20,8 @@ function api_bootstrap(): void {
         $sellers[] = ['id' => $s['id'], 'name' => $s['name'], 'type' => $s['type'], 'city' => $s['city'],
                       'rating' => (float)$s['rating'], 'orders' => $s['orders_count'], 'ret' => (float)$s['ret'],
                       'verified' => (bool)$s['verified'], 'since' => (int)$s['since_year'], 'resp' => (int)$s['resp'],
-                      'plan' => $s['plan'], 'spec' => $s['spec']];
+                      'plan' => $s['plan'], 'spec' => $s['spec'],
+                      'vacation' => (bool)$s['vacation'], 'shop_tag' => $s['shop_tag']];
 
     $coupons = [];
     foreach ($pdo->query('SELECT * FROM coupons WHERE is_active = 1') as $c) {
@@ -136,4 +137,136 @@ function api_product_detail(string $id): void {
                           'origin' => $p['origin'], 'weight' => $p['weight'], 'desc' => $p['descr'], 'img' => $p['img'],
                           'opts' => ['deal' => $p['deal'], 'sponsored' => (bool)$p['sponsored'], 'bulky' => (bool)$p['bulky'], 'hazmat' => (bool)$p['hazmat']],
                           'offers' => $offers]]);
+}
+
+/* =====================================================================
+   v4 — public storefront: dealer shop, product reviews, Q&A, view counter
+   ===================================================================== */
+
+/* ---------- GET /api/shop/{seller_id} — public dealer shop page ---------- */
+function api_shop(string $sid): void {
+    require_method('GET');
+    $pdo = db();
+    $st = $pdo->prepare('SELECT id, name, type, city, rating, orders_count, ret, verified, since_year, resp, plan, spec, vacation, shop_tag FROM sellers WHERE id = ?');
+    $st->execute([trim($sid)]);
+    $s = $st->fetch();
+    if (!$s) fail('not_found', 404);
+    $of = $pdo->prepare("SELECT f.part_id, f.cond, f.price, f.stock, f.eta, f.preorder, p.name, p.img, p.cat, p.rating
+                         FROM offers f JOIN parts p ON p.id = f.part_id
+                         WHERE f.seller_id = ? AND p.is_active = 1
+                         ORDER BY p.name LIMIT 300");
+    $of->execute([$s['id']]);
+    $offers = [];
+    foreach ($of->fetchAll() as $r) {
+        $offers[] = ['part_id' => $r['part_id'], 'name' => $r['name'], 'img' => $r['img'], 'cat' => $r['cat'],
+                     'cond' => $r['cond'], 'price' => (float)$r['price'], 'stock' => (int)$r['stock'],
+                     'eta' => (int)$r['eta'], 'preorder' => (int)$r['preorder'] ? true : false,
+                     'rating' => (float)$r['rating'], 'unavailable' => (int)$s['vacation'] ? true : false];
+    }
+    $revCount = (int)qval($pdo, "SELECT COUNT(*) FROM part_reviews WHERE seller_id = ? AND status = 'visible'", [$s['id']]);
+    $revAvg = (float)qval($pdo, "SELECT COALESCE(AVG(rating),0) FROM part_reviews WHERE seller_id = ? AND status = 'visible'", [$s['id']]);
+    ok_out(['shop' => [
+        'id' => $s['id'], 'name' => $s['name'], 'type' => $s['type'], 'city' => $s['city'],
+        'rating' => (float)$s['rating'], 'orders_count' => $s['orders_count'],
+        'ret' => $s['ret'] !== null ? (float)$s['ret'] : null,
+        'verified' => (int)$s['verified'] ? true : false, 'since' => $s['since_year'],
+        'resp' => $s['resp'], 'plan' => $s['plan'], 'spec' => $s['spec'],
+        'vacation' => (int)$s['vacation'] ? true : false, 'shop_tag' => $s['shop_tag'],
+        'reviews_count' => $revCount, 'reviews_avg' => round($revAvg, 1),
+        'listings_count' => count($offers),
+    ], 'offers' => $offers]);
+}
+
+/* ---------- GET /api/reviews/{part_id} — public visible reviews ---------- */
+function api_reviews_public(string $pid): void {
+    require_method('GET');
+    $st = db()->prepare("SELECT r.rating, r.title, r.body, r.reply, r.author, r.created_at, s.name AS seller_name
+                         FROM part_reviews r LEFT JOIN sellers s ON s.id = r.seller_id
+                         WHERE r.part_id = ? AND r.status = 'visible' ORDER BY r.id DESC LIMIT 30");
+    $st->execute([trim($pid)]);
+    $rows = array_map(fn($r) => ['rating' => (int)$r['rating'], 'title' => $r['title'], 'body' => $r['body'],
+        'reply' => $r['reply'], 'author' => $r['author'], 'seller' => $r['seller_name'], 'at' => $r['created_at']], $st->fetchAll());
+    $avg = count($rows) ? round(array_sum(array_column($rows, 'rating')) / count($rows), 1) : null;
+    ok_out(['reviews' => $rows, 'count' => count($rows), 'avg' => $avg]);
+}
+
+/* ---------- GET /api/qa/{part_id} — public answered Q&A ---------- */
+function api_qa_public(string $pid): void {
+    require_method('GET');
+    $st = db()->prepare("SELECT q.question, q.answer, q.answered_at, q.author, s.name AS seller_name
+                         FROM part_qa q LEFT JOIN sellers s ON s.id = q.seller_id
+                         WHERE q.part_id = ? AND q.answer IS NOT NULL ORDER BY q.id DESC LIMIT 20");
+    $st->execute([trim($pid)]);
+    $rows = array_map(fn($r) => ['question' => $r['question'], 'answer' => $r['answer'],
+        'at' => $r['answered_at'], 'author' => $r['author'], 'seller' => $r['seller_name']], $st->fetchAll());
+    ok_out(['qa' => $rows, 'count' => count($rows)]);
+}
+
+/* ---------- POST /api/reviews  (auth)  {part_id, seller_id, rating, title?, body} ---------- */
+function api_review_create(): void {
+    require_method('POST');
+    $u = require_user();
+    $in = json_in();
+    $pid = trim((string)($in['part_id'] ?? ''));
+    $sid = trim((string)($in['seller_id'] ?? ''));
+    $rating = (int)($in['rating'] ?? 0);
+    if ($pid === '' || $sid === '') fail('bad_request');
+    if ($rating < 1 || $rating > 5) fail('bad_rating', 422);
+    $body = trim((string)($in['body'] ?? ''));
+    $title = trim((string)($in['title'] ?? ''));
+    if (mb_strlen($body) < 4) fail('body_required', 422);
+    if (mb_strlen($body) > 800 || mb_strlen($title) > 120) fail('too_long', 422);
+    $pdo = db();
+    $st = $pdo->prepare('SELECT id FROM offers WHERE part_id = ? AND seller_id = ?');
+    $st->execute([$pid, $sid]);
+    if (!$st->fetch()) fail('not_listed', 404);
+    /* one review per user+part+seller */
+    $dup = $pdo->prepare('SELECT id FROM part_reviews WHERE part_id = ? AND seller_id = ? AND user_id = ?');
+    $dup->execute([$pid, $sid, $u['id']]);
+    if ($dup->fetch()) fail('already_reviewed', 409);
+    $pdo->prepare('INSERT INTO part_reviews (part_id, seller_id, user_id, author, order_no, rating, title, body, status, created_at) VALUES (?,?,?,?,?,?,?,?,"visible",?)')
+        ->execute([$pid, $sid, $u['id'], $u['name'], ($in['order_no'] ?? null), $rating, $title ?: null, $body, now_utc()]);
+    /* update part rating aggregate */
+    $avg = (float)qval($pdo, 'SELECT COALESCE(AVG(rating),4.5) FROM part_reviews WHERE part_id = ?', [$pid]);
+    $cnt = (int)qval($pdo, 'SELECT COUNT(*) FROM part_reviews WHERE part_id = ?', [$pid]);
+    $pdo->prepare('UPDATE parts SET rating = ?, rc = ? WHERE id = ?')->execute([round($avg, 1), $cnt, $pid]);
+    dealer_notify($sid, 'review', 'New ' . $rating . '★ review on ' . $pid, mb_substr($body, 0, 120), '#/reviews');
+    ok_out(['posted' => true]);
+}
+
+/* ---------- POST /api/qa  (auth)  {part_id, seller_id, question} ---------- */
+function api_qa_create(): void {
+    require_method('POST');
+    $u = require_user();
+    $in = json_in();
+    $pid = trim((string)($in['part_id'] ?? ''));
+    $sid = trim((string)($in['seller_id'] ?? ''));
+    $question = trim((string)($in['question'] ?? ''));
+    if ($pid === '' || $sid === '') fail('bad_request');
+    if (mb_strlen($question) < 8) fail('question_required', 422);
+    if (mb_strlen($question) > 400) fail('too_long', 422);
+    $pdo = db();
+    $st = $pdo->prepare('SELECT id FROM offers WHERE part_id = ? AND seller_id = ?');
+    $st->execute([$pid, $sid]);
+    if (!$st->fetch()) fail('not_listed', 404);
+    $pdo->prepare('INSERT INTO part_qa (part_id, seller_id, user_id, author, question, created_at) VALUES (?,?,?,?,?,?)')
+        ->execute([$pid, $sid, $u['id'], $u['name'], $question, now_utc()]);
+    dealer_notify($sid, 'qa', 'New fitment question on ' . $pid, mb_substr($question, 0, 120), '#/qa');
+    ok_out(['asked' => true]);
+}
+
+/* ---------- POST /api/part_view  {part_id, seller_id?} — view counter ---------- */
+function api_part_view(): void {
+    require_method('POST');
+    $in = json_in();
+    $pid = trim((string)($in['part_id'] ?? ''));
+    if ($pid === '') fail('bad_request');
+    $sid = trim((string)($in['seller_id'] ?? ''));
+    $pdo = db();
+    if ($sid !== '') {
+        $pdo->prepare('UPDATE offers SET views = views + 1 WHERE part_id = ? AND seller_id = ?')->execute([$pid, $sid]);
+    } else {
+        $pdo->prepare('UPDATE offers SET views = views + 1 WHERE part_id = ?')->execute([$pid]);
+    }
+    ok_out(['counted' => true]);
 }

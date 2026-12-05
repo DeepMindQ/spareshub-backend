@@ -478,3 +478,34 @@ h1, h2, h3, h4 { font-family: var(--f-disp); font-weight: 700; line-height: 1.18
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
   .rv { opacity: 1; transform: none; }
 }
+
+/* ============ v4: dealer shop page + product social (reviews/QA) ============ */
+.shop-hero{margin-top:14px;border-radius:16px;overflow:hidden;box-shadow:0 8px 30px rgba(24,35,56,.10)}
+.sh-bnr{height:120px;background:linear-gradient(115deg,#0B1626 0%,#1A2C49 55%,#F25C0D 160%);position:relative}
+.sh-bnr::after{content:"";position:absolute;inset:0;background:radial-gradient(600px 120px at 85% 0%,rgba(255,107,26,.35),transparent 60%),radial-gradient(400px 100px at 10% 100%,rgba(46,111,219,.25),transparent 60%)}
+.sh-body{display:flex;gap:18px;align-items:flex-start;background:#fff;padding:0 22px 18px;position:relative;flex-wrap:wrap}
+.sh-logo{width:76px;height:76px;flex:0 0 76px;border-radius:16px;background:linear-gradient(135deg,#FF6B1A,#FFA05C);color:#fff;font:800 26px/1 Inter,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;margin-top:-30px;box-shadow:0 10px 26px rgba(242,92,13,.35);border:3px solid #fff}
+.sh-id{flex:1;min-width:240px;padding-top:12px}
+.sh-id h1{font-size:22px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sh-id h1 .vbadge{margin-top:-2px}
+.sh-id p{color:#5B6B85;font-size:12.5px;margin-top:2px}
+.sh-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#5B6B85;margin-top:8px}
+.sh-meta .dot{color:#C6CFDD}
+.sh-spec{margin-top:8px;font-size:12.5px;color:#182338;background:#F2F5FA;border-radius:9px;padding:7px 11px;display:inline-block}
+.sh-vac{margin:10px 0 0 auto;background:#FFF6E0;border:1px solid rgba(201,138,0,.35);color:#8a6400;border-radius:11px;padding:10px 14px;font-size:12.5px;max-width:420px}
+.sh-vac b{color:#8a5b00}
+.pd-social .rev-sum{margin-bottom:14px}
+.rev-via{font-style:normal;font-size:10.5px;color:#8896AE;background:#F2F5FA;border-radius:6px;padding:1px 7px;margin-left:6px}
+.rev-reply{background:#EAF1FC;border-left:3px solid #2E6FDB;border-radius:8px;padding:8px 11px;margin-top:8px;font-size:12.5px;color:#182338}
+.qa-block{margin-top:20px}
+.qa-block h3{font-size:14px;font-weight:800;margin-bottom:10px}
+.qa-it{border:1px solid #E3E9F2;border-radius:11px;padding:11px 14px;margin-bottom:9px}
+.qa-q{font-size:13px;font-weight:700}
+.qa-a{background:#E7F7EE;border-left:3px solid #18A957;border-radius:8px;padding:8px 11px;margin-top:7px;font-size:12.5px}
+.qa-form{margin-top:12px;display:flex;gap:9px;align-items:flex-end;flex-wrap:wrap}
+.qa-form textarea{flex:1;min-width:220px}
+@media(max-width:640px){
+  .sh-bnr{height:88px}
+  .sh-body{padding:0 14px 14px}
+  .sh-vac{margin-left:0}
+}

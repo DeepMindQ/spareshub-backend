@@ -458,7 +458,7 @@ VIEWS.product = function (r) {
           ${p.side ? `<div class="pb-side">${t("side_lbl")}: <b>${esc(p.side)}</b> · ${t("colour_lbl")}: <b>${esc(p.colour || "—")}</b></div>` : p.colour ? `<div class="pb-side">${t("colour_lbl")}: <b>${esc(p.colour)}</b></div>` : ""}
 
           <div class="pb-rows">
-            <div><span>${t("sold_by")}</span><a href="#/seller" class="pb-seller">${esc(sl.name)}${sl.verified ? `<i class="vbadge" title="Verified">✓</i>` : ""} · ${stars(sl.rating, 1)} ${sl.rating}</a></div>
+            <div><span>${t("sold_by")}</span><a href="#/shop/${esc(of.seller)}" class="pb-seller">${esc(sl.name)}${sl.verified ? `<i class="vbadge" title="Verified">✓</i>` : ""} · ${stars(sl.rating, 1)} ${sl.rating}</a></div>
             <div><span>${t("delivered_by")}</span><b>${etaLabel(of.eta)} ${t("delivery_est")}</b></div>
             <div><span>${t("warranty_lbl")}</span><b>${esc(of.wty)}</b></div>
             <div><span>${t("returns_lbl")}</span><b>${of.cond === "OEM" || of.cond === "OES" ? t("ret_oem") : of.cond === "SAL" ? t("ret_sal") : t("ret_ref")}</b></div>
@@ -500,7 +500,7 @@ VIEWS.product = function (r) {
             <td>${x.stock <= 5 ? `<span class="txt-warn">${t("low_stock")}</span>` : t("in_stock")}</td>
             <td>${etaLabel(x.eta)}</td>
             <td><small>${esc(x.wty)}</small></td>
-            <td class="po-seller"><small><b class="po-sn">${esc(s2.name)}</b> ${stars(s2.rating, 1)} <span class="po-src">${s2.rating} · ${esc(s2.city)}${x.insp ? ` · <span class="po-insp">✓ ${t("trust_chip_insp")}</span>` : ""}</span></small></td>
+            <td class="po-seller"><small><b class="po-sn"><a href="#/shop/${esc(x.seller)}">${esc(s2.name)}</a></b> ${stars(s2.rating, 1)} <span class="po-src">${s2.rating} · ${esc(s2.city)}${x.insp ? ` · <span class="po-insp">✓ ${t("trust_chip_insp")}</span>` : ""}</span></small></td>
           </tr>`;
         }).join("")}
         </tbody>
@@ -558,6 +558,7 @@ function pdFit(p, fit, veh) {
   </div>`;
 }
 function pdReviews(p, revs, bars) {
+  if (window.SH_API && window.SH_API.on) return `<div class="pdt-pane" data-pane="reviews"><div id="pdSocial" class="pd-social"><div class="hint">${t("loading") || "Loading…"}</div></div></div>`;
   return `<div class="pdt-pane" data-pane="reviews">
     <div class="rev-sum">
       <div class="rev-big"><b>${p.rating}</b>${stars(p.rating)}<span>${p.rc} ${t("reviews_t").toLowerCase()}</span></div>

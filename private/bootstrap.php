@@ -198,6 +198,46 @@ function send_mail(string $to, string $subject, string $html): bool {
     return true; // best-effort: never block checkout on mail failures
 }
 
+/* ---------- dealer promo pricing (v4) — seller-scoped discount ---------- */
+function dealer_promo_pricing(string $code, array $items, float $subFull): array {
+    if ($code === '') return ['error' => 'invalid_coupon'];
+    $pdo = db();
+    $st = $pdo->prepare('SELECT sp.*, s.name AS seller_name FROM seller_promos sp
+                         JOIN sellers s ON s.id = sp.seller_id WHERE sp.code = ?');
+    $st->execute([$code]);
+    $p = $st->fetch();
+    if (!$p || !(int)$p['active']) return ['error' => 'invalid_coupon'];
+    $today = gmdate('Y-m-d');
+    if ($p['starts_on'] !== null && $p['starts_on'] > $today) return ['error' => 'coupon_expired'];
+    if ($p['ends_on'] !== null && $p['ends_on'] < $today) return ['error' => 'coupon_expired'];
+    if ($p['max_uses'] !== null && (int)$p['used_count'] >= (int)$p['max_uses']) return ['error' => 'coupon_expired'];
+
+    /* seller scope: sum only that seller's lines */
+    $sellerSub = 0.0;
+    if ($items) {
+        $q = $pdo->prepare('SELECT price FROM offers WHERE part_id = ? AND seller_id = ? AND cond = ?');
+        foreach ($items as $it) {
+            $pid = (string)($it['pid'] ?? ''); $qty = max(1, min(9, (int)($it['qty'] ?? 1)));
+            $q->execute([$pid, $p['seller_id'], (string)($it['cond'] ?? '')]);
+            $row = $q->fetch();
+            if ($row) $sellerSub += (float)$row['price'] * $qty;
+        }
+    } else {
+        $sellerSub = $subFull;   /* no cart context: assume whole basket qualifies */
+    }
+    if ($sellerSub <= 0) return ['error' => 'promo_not_applicable', 'extra' => ['seller' => $p['seller_name']]];
+    if ($sellerSub < (float)$p['min_order']) return ['error' => 'coupon_min_order', 'extra' => ['min_order' => (float)$p['min_order'], 'seller' => $p['seller_name']]];
+    $disc = $p['kind'] === 'flat'
+        ? min((float)$p['value'], $sellerSub)
+        : round($sellerSub * (float)$p['value'] / 100, 2);
+    if ($p['max_discount'] !== null) $disc = min($disc, (float)$p['max_discount']);
+    $label = $p['kind'] === 'flat'
+        ? $p['seller_name'] . ': ₹' . number_format((float)$p['value'], 0) . ' off their parts'
+        : $p['seller_name'] . ': ' . rtrim(rtrim(number_format((float)$p['value'], 1), '0'), '.') . '% off their parts';
+    return ['discount' => round($disc, 2), 'seller_id' => $p['seller_id'], 'seller_name' => $p['seller_name'],
+            'label' => $label, 'promo' => $p];
+}
+
 /* ---------- cart pricing (mirrors the frontend cartTotals) ---------- */
 function cart_pricing(array $items, ?string $coupon_code, string $pin): array {
     /* items: [{pid, seller, cond, qty}] — prices always re-read from DB */
@@ -206,12 +246,13 @@ function cart_pricing(array $items, ?string $coupon_code, string $pin): array {
     foreach ($items as $it) {
         $pid = (string)($it['pid'] ?? ''); $qty = max(1, min(9, (int)($it['qty'] ?? 1)));
         $seller = (string)($it['seller'] ?? ''); $cond = (string)($it['cond'] ?? '');
-        $st = $pdo->prepare('SELECT p.id, p.name, p.mrp, p.img, p.bulky, p.hazmat, p.is_active, o.price, o.stock, o.preorder
-                             FROM parts p JOIN offers o ON o.part_id = p.id
-                             WHERE p.id = ? AND o.seller_id = ? AND o.cond = ?');
-        $st->execute([$pid, $seller, $cond]);
+        $st = $pdo->prepare('SELECT p.id, p.name, p.mrp, p.img, p.bulky, p.hazmat, p.is_active, o.price, o.stock, o.preorder, s.vacation
+                             FROM parts p JOIN offers o ON o.part_id = p.id AND o.seller_id = ? AND o.cond = ?
+                             JOIN sellers s ON s.id = o.seller_id
+                             WHERE p.id = ?');
+        $st->execute([$seller, $cond, $pid]);
         $row = $st->fetch();
-        if (!$row || !(int)$row['is_active']) { $err = ['part_unavailable', $pid]; break; }
+        if (!$row || !(int)$row['is_active'] || (int)($row['vacation'] ?? 0)) { $err = ['part_unavailable', $pid]; break; }
         if ((int)$row['stock'] < $qty && !(int)$row['preorder']) { $err = ['out_of_stock', $pid]; break; }
         $sub += (float)$row['price'] * $qty;
         $mrp += (float)$row['mrp'] * $qty;
@@ -239,10 +280,19 @@ function cart_pricing(array $items, ?string $coupon_code, string $pin): array {
             } elseif ($cp['flat'] !== null && (float)$cp['flat'] > 0) {
                 $disc = min((float)$cp['flat'], $sub);
             } elseif ((int)$cp['free_ship']) { $fee = 0; $free_ship = true; }
+        } else {
+            /* v4: dealer promo fallback (scoped to one seller's lines) */
+            $pr = dealer_promo_pricing(strtoupper((string)$coupon_code), $items, $sub);
+            if (!isset($pr['error'])) {
+                $disc = $pr['discount'];
+                $coupon = ['code' => strtoupper((string)$coupon_code), 'dealer' => 1];
+                $promoSeller = $pr['seller_id'];
+            }
         }
     }
     $total = max(0.0, $sub - $disc + $fee + $remote_fee);
     return ['lines' => $lines, 'sub' => $sub, 'mrp' => $mrp, 'fee' => $fee, 'remote_fee' => $remote_fee,
             'disc' => $disc, 'free_ship' => $free_ship, 'coupon' => $coupon ? $coupon['code'] : null,
+            'promo_seller' => $promoSeller ?? null,
             'total' => $total, 'bulky' => $bulky, 'hazmat' => $hazmat, 'savings' => $mrp - $sub];
 }

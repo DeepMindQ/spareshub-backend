@@ -65,6 +65,7 @@ const ACT = {
   "role-menu": () => { const rm = $("#roleMenu"); rm.hidden = !rm.hidden; $("#roleBtn").setAttribute("aria-expanded", String(!rm.hidden)); },
   "set-role": el => {
     const r = el.dataset.role; S.role = r; save();
+    if (r === "seller" && window.SH_API && window.SH_API.on) { window.location.href = "dealer/"; return; }
     const target = r === "seller" ? "#/seller" : r === "admin" ? "#/admin" : r === "garage" ? "#/workspace" : "#/home";
     const rm = $("#roleMenu"); if (rm) rm.hidden = true;
     $("#roleLbl").textContent = t("role_lbl") + " · " + r.charAt(0).toUpperCase() + r.slice(1);
@@ -224,6 +225,17 @@ const ACT = {
     const txt = $("#rfText").value.trim();
     if (!txt) { toast("✍️ " + t("write_review"), "bad"); return; }
     const p = partById(el.dataset.id);
+    if (window.SH_API && window.SH_API.on) {
+      if (!SH_API.token) { toast("🔐 " + t("qa_login"), "bad"); return; }
+      const of = p.offers[(S.pdSel && S.pdSel.pid === p.id) ? S.pdSel.oi : 0] || p.offers[0];
+      SH_API.call("/reviews", { method: "POST", body: JSON.stringify({
+        part_id: p.id, seller_id: of.seller, rating: S.rfRating || 5, title: "", body: txt }) })
+        .then(j => {
+          if (j.ok) { toast("✅ " + t("rv_posted")); if (window.mountProductSocial) window.mountProductSocial(p.id, of.seller); const ta = $("#rfText"); if (ta) ta.value = ""; }
+          else toast("✕ " + (j.error || ""), "bad");
+        });
+      return;
+    }
     S.reviews[p.id] = S.reviews[p.id] || [];
     S.reviews[p.id].unshift({ n: "You", r: S.rfRating || 5, t: txt });
     save(); toast("✅ " + t("reviews_t")); render();
@@ -245,11 +257,28 @@ const ACT = {
     const code = ($("#couponIn").value || "").trim().toUpperCase();
     const cp = DB.coupons.find(c => c.code === code);
     const totals = cartTotals();
-    if (cp && totals.sub >= (cp.min || 0)) { S.coupon = code; save(); toast("🎟 " + t("coupon_ok") + " — " + code); render(); }
+    if (cp && totals.sub >= (cp.min || 0)) { S.coupon = code; S.couponInfo = null; save(); toast("🎟 " + t("coupon_ok") + " — " + code); render(); }
+    else if (window.SH_API && window.SH_API.on) {
+      /* dealer promotion? ask the API (scoped to one seller's cart lines) */
+      const items = S.cart.map(c => {
+        const p = partById(c.pid); const of = p && p.offers[c.oi];
+        return of ? { pid: c.pid, seller: of.seller, cond: of.cond, qty: c.q } : null;
+      }).filter(Boolean);
+      SH_API.call("/coupon/check", { method: "POST", body: JSON.stringify({ code, subtotal: totals.sub, items }) })
+        .then(j => {
+          if (j.ok) {
+            S.coupon = j.code; S.couponInfo = { dealer: true, seller: j.seller_id, name: j.seller_name,
+              pct: j.pct || null, flat: j.flat || null, cap: j.cap || null, min: j.min || 0 };
+            save(); render();
+            toast("🎟 " + t("cp_dlr_ok") + " — " + j.seller_name);
+          } else toast("✕ " + t("coupon_bad"), "bad");
+        })
+        .catch(() => toast("✕ " + t("coupon_bad"), "bad"));
+    }
     else { toast("✕ " + t("coupon_bad"), "bad"); }
   },
   "coupon-hint": el => { $("#couponIn").value = el.dataset.code; },
-  "coupon-rm": () => { S.coupon = null; save(); render(); },
+  "coupon-rm": () => { S.coupon = null; S.couponInfo = null; save(); render(); },
   "go-checkout": () => { if (S.cart.length) go("#/checkout"); },
 
   /* checkout */
@@ -300,13 +329,41 @@ const ACT = {
   },
   "cancel-item": el => { toast("✓ " + t("cancel_ord") + " — " + t("addr_change_note")); },
   "return-req": el => {
+    const o = S.orders.find(x => x.id === el.dataset.id);
+    const live = window.SH_API && window.SH_API.on && o && o.items && o.items.length;
+    if (live) {
+      modal(`<h3>${t("ret_t")}</h3>
+        <p class="pcard-note">${t("ret_d")}</p>
+        <label class="co-lab"><span>${t("items")}</span><select id="retPart">${o.items.map((it, i) => `<option value="${i}">${esc(partById(it.p).name)} · ${esc(condLabel(it.cond))}</option>`).join("")}</select></label>
+        <label class="co-lab"><span>${t("ret_reason")}</span><select id="retReason"><option>Damaged in transit</option><option>Wrong variant</option><option>Fitment data gap</option><option>Not as described</option><option>Customer unavailable (RTO)</option></select></label>
+        <label class="co-lab"><span>${t("rfq_note")}</span><textarea id="retNote" rows="2"></textarea></label>
+        <button class="btn btn-acc btn-block" data-action="return-send" data-id="${el.dataset.id}">${t("ret_send")}</button>`, "modal-sm");
+      return;
+    }
     modal(`<h3>${t("ret_req")}</h3>
       <p class="pcard-note">${t("pol_intro_ret")}</p>
       <label class="co-lab"><span>${t("pol_lbl_proof")}</span><select id="retReason"><option>Damaged in transit</option><option>Wrong variant</option><option>Fitment data gap</option><option>Not as described</option></select></label>
       <label class="co-lab"><span>${t("pol_photos")}</span><button class="btn btn-ghost btn-sm" data-action="toast" data-msg="📷 Photo attached">📷 ${t("rfq_photo")}</button></label>
       <button class="btn btn-acc btn-block" data-action="return-send" data-id="${el.dataset.id}">${t("rfq_send")}</button>`, "modal-sm");
   },
-  "return-send": el => { closeModal(); toast("📦 " + t("ret_req") + " — " + t("sp_sla")); },
+  "return-send": el => {
+    const o = S.orders.find(x => x.id === el.dataset.id);
+    if (window.SH_API && window.SH_API.on && o && o.items && o.items.length && $("#retPart")) {
+      const it = o.items[+$("#retPart").value] || o.items[0];
+      const reason = ($("#retReason") || {}).value || "Not as described";
+      const note = ($("#retNote") || {}).value || "";
+      const kind = /RTO|unavailable/i.test(reason) ? "rto" : "return";
+      SH_API.call("/returns", { method: "POST", body: JSON.stringify({
+        order_no: o.id, part_id: it.p, seller_id: it.seller, kind, reason, comment: note }) })
+        .then(j => {
+          closeModal();
+          if (j.ok) toast("📦 " + t("ret_ok"));
+          else toast("✕ " + (j.error || ""), "bad");
+        });
+      return;
+    }
+    closeModal(); toast("📦 " + t("ret_req") + " — " + t("sp_sla"));
+  },
 
   /* garage */
   "veh-active": el => { S.veh = S.vehicles[+el.dataset.i] || null; save(); render(); toast("🚗 " + t("active_v") + ": " + vehLabel(S.veh)); },

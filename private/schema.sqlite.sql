@@ -28,7 +28,10 @@ CREATE TABLE IF NOT EXISTS sellers (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT, city TEXT, rating REAL DEFAULT 4.5,
   orders_count TEXT, ret REAL, verified INTEGER NOT NULL DEFAULT 0, since_year INTEGER,
   resp INTEGER, plan TEXT, spec TEXT,
-  email TEXT UNIQUE, password_hash TEXT);
+  email TEXT UNIQUE, password_hash TEXT,
+  gstin TEXT, pan TEXT, phone TEXT, addr TEXT,
+  bank_name TEXT, bank_acct TEXT, bank_ifsc TEXT, upi_id TEXT,
+  vacation INTEGER NOT NULL DEFAULT 0, shop_tag TEXT);
 CREATE TABLE IF NOT EXISTS car_brands (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS car_models (
   id INTEGER PRIMARY KEY AUTOINCREMENT, brand TEXT NOT NULL, name TEXT NOT NULL,
@@ -40,6 +43,7 @@ CREATE TABLE IF NOT EXISTS parts (
   conds TEXT, warranty TEXT, origin TEXT, weight TEXT, descr TEXT, img TEXT,
   deal INTEGER, sponsored INTEGER NOT NULL DEFAULT 0, bulky INTEGER NOT NULL DEFAULT 0,
   hazmat INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1,
+  hsn TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE INDEX IF NOT EXISTS idx_parts_cat ON parts(cat);
 CREATE INDEX IF NOT EXISTS idx_parts_brand ON parts(brand);
@@ -47,6 +51,7 @@ CREATE TABLE IF NOT EXISTS offers (
   id INTEGER PRIMARY KEY AUTOINCREMENT, part_id TEXT NOT NULL, seller_id TEXT NOT NULL,
   cond TEXT NOT NULL, price REAL NOT NULL, stock INTEGER NOT NULL DEFAULT 0,
   eta INTEGER DEFAULT 3, wty TEXT, preorder INTEGER NOT NULL DEFAULT 0,
+  views INTEGER NOT NULL DEFAULT 0, low_th INTEGER NOT NULL DEFAULT 5,
   UNIQUE (part_id, seller_id, cond),
   FOREIGN KEY (part_id) REFERENCES parts(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS fitment (
@@ -93,3 +98,41 @@ CREATE TABLE IF NOT EXISTS admin_log (
   action TEXT NOT NULL, entity TEXT, entity_id TEXT, detail TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE INDEX IF NOT EXISTS idx_admin_log_time ON admin_log(created_at);
+
+/* ============ v4: dealer portal suite ============ */
+CREATE TABLE IF NOT EXISTS dealer_returns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, order_no TEXT,
+  seller_id TEXT NOT NULL, user_id INTEGER, customer_name TEXT,
+  part_id TEXT, part_name TEXT, cond TEXT, qty INTEGER NOT NULL DEFAULT 1,
+  amount REAL NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'return',
+  reason TEXT, comment TEXT, status TEXT NOT NULL DEFAULT 'requested',
+  refund REAL, created_at TEXT, resolved_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_dr_seller ON dealer_returns(seller_id, status);
+CREATE TABLE IF NOT EXISTS part_reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, part_id TEXT NOT NULL, seller_id TEXT NOT NULL,
+  user_id INTEGER, author TEXT, order_no TEXT, rating INTEGER NOT NULL DEFAULT 5,
+  title TEXT, body TEXT, reply TEXT, reply_at TEXT,
+  status TEXT NOT NULL DEFAULT 'visible', created_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_pr_part ON part_reviews(part_id, status);
+CREATE INDEX IF NOT EXISTS idx_pr_seller ON part_reviews(seller_id, status);
+CREATE TABLE IF NOT EXISTS part_qa (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, part_id TEXT NOT NULL, seller_id TEXT NOT NULL,
+  user_id INTEGER, author TEXT, question TEXT NOT NULL,
+  answer TEXT, answered_at TEXT, created_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_pq_part ON part_qa(part_id);
+CREATE INDEX IF NOT EXISTS idx_pq_seller ON part_qa(seller_id, answered_at);
+CREATE TABLE IF NOT EXISTS dealer_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, seller_id TEXT NOT NULL,
+  author_kind TEXT NOT NULL DEFAULT 'dealer', author TEXT, body TEXT NOT NULL, created_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_dn_order ON dealer_notes(order_id);
+CREATE TABLE IF NOT EXISTS dealer_notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, seller_id TEXT NOT NULL, kind TEXT NOT NULL,
+  title TEXT NOT NULL, body TEXT, link TEXT,
+  is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_dn ON dealer_notifications(seller_id, is_read, id);
+CREATE TABLE IF NOT EXISTS seller_promos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, seller_id TEXT NOT NULL, code TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'pct', value REAL NOT NULL, min_order REAL NOT NULL DEFAULT 0,
+  max_discount REAL, used_count INTEGER NOT NULL DEFAULT 0, max_uses INTEGER,
+  active INTEGER NOT NULL DEFAULT 1, starts_on TEXT, ends_on TEXT, created_at TEXT,
+  UNIQUE (seller_id, code));

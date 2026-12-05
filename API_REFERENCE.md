@@ -80,6 +80,42 @@ by `/dealer/*`.
 | GET | `/dealer/export?type=settlements` 🔑 | settlements CSV (UTF-8 BOM) |
 | PUT | `/dealer/profile` 🔑 | `{name?, city?, type?, spec?}` |
 | POST | `/dealer/password` 🔑 | `{current, new}` (min 8 chars) |
+| GET | `/dealer/notifications` 🔑 | notification centre (list + unread count) |
+| POST | `/dealer/notifications_read` 🔑 | `{id?}` — mark one / all as read |
+| GET | `/dealer/returns?status=` 🔑 | returns & RTO queue + open / open_value summary |
+| POST | `/dealer/return_action` 🔑 | `{id, action: approve\|reject\|receive\|refund\|close, refund?, comment?}` (state machine enforced) |
+| GET | `/dealer/reviews?filter=pending` 🔑 | reviews on own listings (+avg, pending) |
+| POST | `/dealer/review_reply` 🔑 | `{id, reply}` |
+| GET | `/dealer/enquiries?filter=pending` 🔑 | fitment questions (+pending count) |
+| POST | `/dealer/enquiry_answer` 🔑 | `{id, answer}` |
+| POST | `/dealer/order_note` 🔑 | `{oid, body}` — message the buyer on an order |
+| GET | `/dealer/analytics?from=&to=` 🔑 | custom-range series + previous-period compare + buy-box + funnel + car-make mix + stock-out impact (≤ 366 days) |
+| GET | `/dealer/bulk_template` 🔑 | CSV template with YOUR part IDs as examples |
+| POST | `/dealer/bulk_upload` 🔑 | `{csv}` — up to 500 rows, per-row error report |
+| POST | `/dealer/bulk_update` 🔑 | `{updates:[{id, price?, stock?, low_th?}]}` — inline bulk edit |
+| GET/PUT | `/dealer/business` 🔑 | GSTIN / PAN / phone / pickup address / bank / UPI / shop tagline (validated) |
+| POST | `/dealer/vacation` 🔑 | `{on:bool}` — pause/resume listings marketplace-wide |
+| GET | `/dealer/promos` 🔑 | own promotion codes |
+| POST | `/dealer/promos` 🔑 | create/update `{code, kind:pct\|flat, value, min_order?, max_discount?, max_uses?, active?, starts_on?, ends_on?}` (≤ 60%) |
+| DELETE | `/dealer/promos/{id}` 🔑 | remove own promotion |
+| GET | `/dealer/tcs?month=YYYY-MM` 🔑 | TCS u/s 52 statement (inter/intra split, GSTIN) |
+| GET | `/dealer/invoice?id=` 🔑 | GST tax invoice payload (HSN per item, GSTIN, commission) |
+
+**Public storefront v4** (no token):
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/shop/{seller_id}` | dealer public shop page: info, vacation flag, listings, review stats |
+| GET | `/reviews/{part_id}` | visible reviews incl. dealer replies |
+| GET | `/qa/{part_id}` | answered fitment questions |
+| POST | `/reviews` 🔒 | customer writes a review `{part_id, seller_id, rating, title?, body}` |
+| POST | `/qa` 🔒 | customer asks a question `{part_id, seller_id, question}` |
+| POST | `/part_view` | view counter `{part_id, seller_id?}` |
+| POST | `/returns` 🔒 | customer return/RTO request `{order_no, part_id, seller_id, kind:return\|rto, reason, comment?}` |
+
+🔒 = requires customer Bearer token. `POST /coupon/check` now also resolves
+**dealer promotion codes** (seller-scoped discount) when the code is not a
+platform coupon.
 
 🔑 = requires dealer Bearer token.
 

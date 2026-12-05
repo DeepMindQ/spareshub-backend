@@ -245,27 +245,52 @@ An upgrade SQL for manual phpMyAdmin migration is at `private/upgrade-v2.sql`
 and `private/upgrade-v3.sql` (only needed if you do NOT re-run seed.php after
 uploading this version).
 
-## Daily operations (Dealer portal v3)
+## Daily operations (Dealer portal v4)
 
 Sign in at `https://yourdomain.com/dealer/`. UI language: EN / हिंदी / मराठी.
-Each seller/dealer sees ONLY their own data — offers, order lines, settlements
-(separate seller-scope tokens; dealer logins cannot reach admin or customer APIs).
+Each seller/dealer sees ONLY their own data (separate seller-scope tokens;
+dealer logins cannot reach admin or customer APIs).
 
-- **Dashboard** — revenue / orders / AOV KPIs for 7/30/90-day windows with deltas,
-  revenue + orders chart (SVG), category mix, best sellers, action centre
-  (orders to accept, to ship, low stock) and a payout snapshot.
-- **Listings** — all the dealer's offers with thumbnails, condition chips,
-  "cheapest / market lowest" comparison, low-stock colouring; edit price /
-  stock / ETA / pre-order inline, add a listing via part search, delete a listing.
-- **Orders** — only orders containing the dealer's items with "my value" per
-  order; accept within the SLA (single-seller orders auto-confirm), dispatch
-  with courier + tracking number (multi-seller orders get a dispatch event),
-  print a tax invoice for the dealer's own items.
-- **Payouts** — computed settlements: gross − commission (default 12%) −
-  gateway fee (2% on prepaid) = net, released T+7 days after delivery;
-  processing / in-transit / paid states, expected payout dates, CSV export.
-- **Store** — profile (name, city, business type, specialisation), plan badge,
-  rating/return stats, password change.
+- **Dashboard** — revenue / orders / AOV / buy-box win-rate KPIs, 7/30/90-day
+  windows **or a custom date range with previous-period comparison**, revenue +
+  orders chart, action centre (accept / ship / low stock / open returns),
+  listing funnel (views → questions → sold, CVR), revenue by car make,
+  stock-out impact estimate, category mix and best sellers.
+- **Listings** — offers with quality score, view counters, low-stock thresholds
+  and "cheapest / market lowest" comparison. Single edit, **inline bulk edit**
+  (price / stock / threshold, save all at once) and **bulk CSV upload**
+  (template with your own part IDs downloads from the portal; per-row error
+  report). Competing dealers are notified automatically when you undercut them.
+- **Orders** — bulk accept with one tap, bulk invoice printing, per-order buyer
+  messaging thread, print-ready **shipping label with order barcode** and
+  **GST tax invoice** (GSTIN, HSN per part, commission line).
+- **Returns & RTO** — return/RTO queue with a full lifecycle
+  (requested → approved → received → refunded / rejected / closed), value-at-
+  risk KPIs and automatic notifications when buyers open requests.
+- **Payouts** — settlements (gross − commission − gateway = net, T+7),
+  **TCS u/s 52 statement** per month (inter/intra-state split) and payout
+  account summary.
+- **Promotions** — dealer-run coupon codes (percent or ₹ flat, min order, cap,
+  usage limit, validity window). Codes apply to YOUR items in the customer's
+  cart and are validated server-side at checkout.
+- **Reviews / Q&A** — reply to customer reviews; answer fitment questions
+  ("will this fit my i20?"); replies and answers appear on the storefront
+  product page.
+- **Store** — profile, **business & GST details** (GSTIN / PAN / pickup
+  address / bank / UPI — validated, used on invoices and TCS), public shop
+  page link, **vacation mode** (pauses your listings marketplace-wide), and
+  password change.
+- **Notifications** — bell centre: new orders, low stock, price undercuts,
+  returns, questions, reviews, payout releases (polled every 60 s).
+
+Storefront side: every product page links to the dealer's **public shop page**
+(`/#/shop/{id}`) from "Sold by"; product pages show live reviews + Q&A; buyers
+can ask questions, write reviews and open return requests.
+
+Schema for the v4 tables ships in `private/upgrade-v4.sql` (also applied
+automatically by `seed.php`): returns, reviews, Q&A, order messages,
+notifications, promotions, seller business/GST/bank fields, part HSN codes,
+offer view counters and low-stock thresholds.
 
 Dealer economics live in `private/config.php` (`commission_pct`,
 `gateway_fee_pct`); a row with the same key in the `settings` table overrides

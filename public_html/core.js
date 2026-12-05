@@ -203,6 +203,14 @@ function cartTotals() {
       if (cp.pct) disc = Math.min(Math.round(sub * cp.pct / 100), cp.cap || 1e9);
       else if (cp.flat) disc = cp.flat;
       else if (cp.ship) fee = 0;
+    } else if (S.couponInfo && S.couponInfo.dealer) {
+      /* dealer promotion: discount applies only to that seller's lines */
+      let ssub = 0;
+      cartGroups().forEach(g => { if (g.seller === S.couponInfo.seller) g.items.forEach(({ c, of }) => { ssub += of.price * c.q; }); });
+      if (ssub >= (S.couponInfo.min || 0)) {
+        if (S.couponInfo.pct) disc = Math.min(Math.round(ssub * S.couponInfo.pct / 100), S.couponInfo.cap || 1e9);
+        else if (S.couponInfo.flat) disc = Math.min(S.couponInfo.flat, ssub);
+      }
     }
   }
   const total = Math.max(0, sub - disc + fee + remoteFee);

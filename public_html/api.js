@@ -34,6 +34,8 @@
     return j;
   };
 
+  SH.call = call;   /* v4: shared by shop page + product social (views4.js) */
+
   /* ---------- bootstrap hydration ---------- */
   async function hydrate() {
     if (!BASE) return;

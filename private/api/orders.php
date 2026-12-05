@@ -2,16 +2,30 @@
 /* Commerce endpoints: coupon check, cart validation, orders, Razorpay, wishlist. */
 declare(strict_types=1);
 
-/* POST /api/coupon/check  {code, subtotal} */
+/* POST /api/coupon/check  {code, subtotal, items?} — platform coupons first, dealer promos fallback */
 function api_coupon_check(): void {
     require_method('POST');
     $in = json_in();
     $code = strtoupper(trim((string)($in['code'] ?? '')));
     $sub = (float)($in['subtotal'] ?? 0);
+    $items = $in['items'] ?? [];
     $st = db()->prepare('SELECT * FROM coupons WHERE code = ? AND is_active = 1');
     $st->execute([$code]);
     $c = $st->fetch();
-    if (!$c) fail('invalid_coupon', 404);
+    if (!$c) {
+        /* v4: dealer promo fallback (seller-scoped discount) */
+        $r = dealer_promo_pricing($code, is_array($items) ? $items : [], $sub);
+        if (isset($r['error'])) fail($r['error'], $r['error'] === 'invalid_coupon' ? 404 : 422, $r['extra'] ?? []);
+        $p = $r['promo'];
+        ok_out(['code' => $code, 'discount' => $r['discount'], 'free_ship' => false,
+                'dealer_promo' => true, 'seller_id' => $r['seller_id'], 'seller_name' => $r['seller_name'],
+                'pct' => $p['kind'] === 'pct' ? (float)$p['value'] : null,
+                'flat' => $p['kind'] === 'flat' ? (float)$p['value'] : null,
+                'cap' => $p['max_discount'] !== null ? (float)$p['max_discount'] : null,
+                'min' => (float)$p['min_order'],
+                'label_en' => $r['label'], 'label_hi' => $r['label'], 'label_mr' => $r['label']]);
+        return;
+    }
     if (!coupon_active_now($c)) fail('coupon_expired', 410);
     if ($sub < (float)$c['min_order']) fail('coupon_min_order', 422, ['min_order' => (float)$c['min_order']]);
     $disc = 0.0; $free_ship = false;
@@ -99,6 +113,10 @@ function api_order_create(): void {
             ->execute([$oid, 'placed', 'Order placed' . ($payMethod === 'razorpay' ? ' — awaiting online payment' : ' (cash on delivery)'), $now]);
         if (!empty($r['coupon'])) {
             $pdo->prepare('UPDATE coupons SET used_count = used_count + 1 WHERE code = ?')->execute([$r['coupon']]);
+            if (!empty($r['promo_seller'])) {
+                $pdo->prepare('UPDATE seller_promos SET used_count = used_count + 1 WHERE seller_id = ? AND code = ?')
+                    ->execute([$r['promo_seller'], $r['coupon']]);
+            }
         }
         $pdo->commit();
     } catch (Throwable $e) {
@@ -113,6 +131,29 @@ function api_order_create(): void {
     send_mail((string)($u['email'] ?? ''), "Order {$orderNo} received — " . $GLOBALS['SH_CFG']['store']['name'],
         "<p>Hi " . h($name) . ",</p><p>Your order <b>{$orderNo}</b> for ₹" . number_format($r['total'], 2) .
         " has been received. Payment: " . strtoupper($payMethod) . ".</p><p>We will keep you updated on WhatsApp/SMS.</p>");
+
+    /* v4: notify each seller in the order + low-stock warnings (best-effort) */
+    try {
+        $perSeller = [];
+        foreach ($r['lines'] as $l) $perSeller[$l['seller']] = ($perSeller[$l['seller']] ?? 0) + $l['price'] * $l['qty'];
+        $stV = $pdo->prepare('SELECT vacation FROM sellers WHERE id = ?');
+        foreach ($perSeller as $sl => $amount) {
+            dealer_notify((string)$sl, 'order', 'New order ' . $orderNo,
+                '₹' . number_format($amount, 0) . ' of your parts were ordered. Accept it in Orders.', '#/orders');
+        }
+        foreach ($r['lines'] as $l) {
+            $stV->execute([$l['seller']]);
+            $sv = $stV->fetch();
+            if ($sv && (int)$sv['vacation']) continue;               /* vacation seller: stock untouched */
+            $stL = $pdo->prepare('SELECT stock, low_th FROM offers WHERE part_id = ? AND seller_id = ? AND cond = ?');
+            $stL->execute([$l['pid'], $l['seller'], $l['cond']]);
+            $o = $stL->fetch();
+            if ($o && (int)$o['stock'] <= (int)$o['low_th']) {
+                dealer_notify((string)$l['seller'], 'stock', ((int)$o['stock'] === 0 ? 'Out of stock: ' : 'Low stock: ') . $l['pid'],
+                    'Stock is now ' . (int)$o['stock'] . ' (threshold ' . (int)$o['low_th'] . '). Restock soon.', '#/listings');
+            }
+        }
+    } catch (Throwable $e) { /* notifications never break checkout */ }
 
     ok_out(['order' => $order,
             'pay' => $payMethod === 'razorpay' ? ['key' => $rzpCfg['key_id'], 'order_id' => $rzpOrder['id'],
@@ -241,4 +282,46 @@ function razorpay_create_order(int $paise, ?string $email, string $phone): ?arra
         return is_array($j) && isset($j['id']) ? $j : null;
     }
     return null;
+}
+
+/* =====================================================================
+   v4 — POST /api/returns  (auth)  {order_no, part_id, seller_id, kind: return|rto, reason, comment?}
+   Customer opens a return / RTO request against one seller's line.  */
+function api_return_request(): void {
+    require_method('POST');
+    $u = require_user();
+    $in = json_in();
+    $orderNo = trim((string)($in['order_no'] ?? ''));
+    $pid = trim((string)($in['part_id'] ?? ''));
+    $sid = trim((string)($in['seller_id'] ?? ''));
+    $kind = ($in['kind'] ?? 'return') === 'rto' ? 'rto' : 'return';
+    $reason = trim((string)($in['reason'] ?? ''));
+    $comment = trim((string)($in['comment'] ?? ''));
+    if ($orderNo === '' || $pid === '' || $sid === '') fail('bad_request');
+    if (mb_strlen($reason) < 3) fail('reason_required', 422);
+    if (mb_strlen($reason) > 120 || mb_strlen($comment) > 500) fail('too_long', 422);
+
+    $pdo = db();
+    $st = $pdo->prepare('SELECT * FROM orders WHERE order_no = ? AND user_id = ?');
+    $st->execute([$orderNo, $u['id']]);
+    $o = $st->fetch();
+    if (!$o) fail('not_found', 404);
+    if (!in_array($o['order_status'], ['shipped', 'delivered'], true)) fail('not_returnable', 422);
+
+    $itQ = $pdo->prepare('SELECT * FROM order_items WHERE order_id = ? AND part_id = ? AND seller_id = ?');
+    $itQ->execute([$o['id'], $pid, $sid]);
+    $it = $itQ->fetch();
+    if (!$it) fail('not_in_order', 404);
+
+    $dup = $pdo->prepare("SELECT id FROM dealer_returns WHERE order_id = ? AND part_id = ? AND seller_id = ? AND status IN ('requested','approved','received')");
+    $dup->execute([$o['id'], $pid, $sid]);
+    if ($dup->fetch()) fail('return_exists', 409);
+
+    $pdo->prepare('INSERT INTO dealer_returns (order_id, order_no, seller_id, user_id, customer_name, part_id, part_name, cond, qty, amount, kind, reason, comment, status, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        ->execute([$o['id'], $orderNo, $sid, $u['id'], $u['name'], $pid, $it['part_name'], $it['cond'], (int)$it['qty'],
+                   (float)$it['price'] * (int)$it['qty'], $kind, $reason, $comment ?: null, 'requested', now_utc()]);
+    dealer_notify($sid, 'return', ($kind === 'rto' ? 'RTO raised: ' : 'Return requested: ') . $orderNo,
+        $it['part_name'] . ' — ' . $reason, '#/returns');
+    ok_out(['requested' => true]);
 }
