@@ -111,14 +111,14 @@ function api_admin_series(): void {
 /* ---------- GET /api/admin/orders?page=&per_page=&q=&status=&pay=&pay_status=&from=&to= ---------- */
 function api_admin_orders(): void {
     require_method('GET');
-    require_admin();
+    require_admin('dispatch', 'support', 'finance');
     [$page, $per, $off] = page_params();
     $pdo = db();
     $w = ['1=1']; $args = [];
     if (($s = qp('status')) !== '') { $w[] = 'order_status = ?'; $args[] = $s; }
     if (($p = qp('pay')) !== '') { $w[] = 'payment_method = ?'; $args[] = $p; }
     if (($ps = qp('pay_status')) !== '') { $w[] = 'payment_status = ?'; $args[] = $ps; }
-    if (($q = qp('q')) !== '') { $w[] = '(order_no LIKE ? OR customer_name LIKE ? OR phone LIKE ?)'; $like = "%$q%"; array_push($args, $like, $like, $like); }
+    if (($q = qp('q')) !== '') { $w[] = '(order_no LIKE ? OR customer_name LIKE ? OR phone LIKE ? OR tracking_no LIKE ? OR EXISTS (SELECT 1 FROM order_shipments sh WHERE sh.order_id = orders.id AND sh.tracking_no LIKE ?))'; $like = "%$q%"; array_push($args, $like, $like, $like, $like, $like); }
     if (($f = qp('from')) !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $f)) { $w[] = 'created_at >= ?'; $args[] = $f . ' 00:00:00'; }
     if (($t = qp('to')) !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $t)) { $w[] = 'created_at <= ?'; $args[] = $t . ' 23:59:59'; }
     $where = 'WHERE ' . implode(' AND ', $w);
@@ -136,12 +136,24 @@ function api_admin_order_update(string $id): void {
     require_admin();
     $in = json_in();
     $pdo = db(); $now = now_utc();
-    $st = $pdo->prepare('SELECT * FROM orders WHERE id = ? OR order_no = ?');
-    $st->execute([(int)$id, $id]);
+    $pdo->beginTransaction();
+    $key = ctype_digit($id) ? 'id' : 'order_no';
+    $pdo->prepare("UPDATE orders SET id = id WHERE $key = ?")->execute([$id]);
+    $st = $pdo->prepare("SELECT * FROM orders WHERE $key = ?");
+    $st->execute([$id]);
     $o = $st->fetch();
     if (!$o) fail('not_found', 404);
     $newStatus = $in['order_status'] ?? null;
     $newPay = $in['payment_status'] ?? null;
+    if ($newPay && $newPay !== $o['payment_status'] && !($o['payment_method'] === 'cod' && $o['payment_status'] === 'pending' && $newPay === 'paid')) fail('provider_confirmation_required', 409);
+    if (isset($in['courier']) || isset($in['tracking_no']) || $newStatus === 'shipped') fail('use_seller_dispatch', 409);
+    if ($newStatus && $newStatus !== $o['order_status']) {
+        if (in_array($o['order_status'], ['cancelled','delivered'], true)) fail('order_closed', 409);
+        if ($o['order_status'] === 'shipped' && $newStatus !== 'delivered') fail('already_shipped', 409);
+        if ($newStatus === 'delivered' && $o['order_status'] !== 'shipped') fail('dispatch_required', 409);
+        if ($newStatus === 'cancelled' && order_shipments((int)$o['id'])) fail('shipment_in_progress', 409);
+        if ($newStatus !== 'cancelled' && $o['payment_status'] !== 'paid') fail('payment_required', 409);
+    }
     if ($newStatus && !in_array($newStatus, ['placed', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'], true)) fail('bad_status');
     if ($newPay && !in_array($newPay, ['pending', 'paid', 'failed', 'refunded'], true)) fail('bad_payment_status');
     if ($newStatus === 'cancelled' && $o['order_status'] !== 'cancelled') {
@@ -179,13 +191,15 @@ function api_admin_order_update(string $id): void {
         implode(' ', array_filter([$newStatus ? 'status=' . $newStatus : '', $newPay ? 'pay=' . $newPay : '',
                                    $courier ?: '', $tracking ?: '', $note])));
     $st = $pdo->prepare('SELECT * FROM orders WHERE id = ?'); $st->execute([$o['id']]);
-    ok_out(['order' => order_to_api($st->fetch())]);
+    $updated = $st->fetch();
+    $pdo->commit();
+    ok_out(['order' => order_to_api($updated)]);
 }
 
 /* ---------- GET /api/admin/products?page=&per_page=&q=&cat=&active= ---------- */
 function api_admin_products(): void {
     require_method('GET');
-    require_admin();
+    require_admin('catalogue');
     [$page, $per, $off] = page_params(200);
     $pdo = db();
     $w = ['1=1']; $args = [];
@@ -206,7 +220,7 @@ function api_admin_products(): void {
 /* ---------- POST/PUT /api/admin/products[/{id}] ---------- */
 function api_admin_product_save(?string $id = null): void {
     require_method('POST', 'PUT');
-    require_admin();
+    require_admin('catalogue');
     $in = json_in();
     $pdo = db();
     $pid = $id ?? ($in['id'] ?? null);
@@ -266,7 +280,7 @@ function api_admin_product_save(?string $id = null): void {
 /* ---------- DELETE /api/admin/products/{id} (soft) ---------- */
 function api_admin_product_delete(string $id): void {
     require_method('DELETE', 'POST');
-    require_admin();
+    require_admin('catalogue');
     db()->prepare('UPDATE parts SET is_active = 0 WHERE id = ?')->execute([$id]);
     admin_log('product_deactivate', 'part', $id);
     ok_out(['id' => $id, 'deactivated' => true]);
@@ -275,7 +289,7 @@ function api_admin_product_delete(string $id): void {
 /* ---------- GET /api/admin/offers?part_id= — offers of one product ---------- */
 function api_admin_offers_list(): void {
     require_method('GET');
-    require_admin();
+    require_admin('catalogue');
     $pid = qp('part_id');
     if ($pid === '') fail('part_id_required');
     $st = db()->prepare('SELECT o.*, s.name AS seller_name FROM offers o
@@ -288,7 +302,7 @@ function api_admin_offers_list(): void {
 /* ---------- PUT/POST /api/admin/offers  {part_id, seller_id, cond, price, stock, eta, wty, preorder} ---------- */
 function api_admin_offer_save(): void {
     require_method('POST', 'PUT');
-    require_admin();
+    require_admin('catalogue');
     $in = json_in();
     $pdo = db();
     $part = (string)($in['part_id'] ?? ''); $seller = (string)($in['seller_id'] ?? ''); $cond = (string)($in['cond'] ?? '');
@@ -313,7 +327,7 @@ function api_admin_offer_save(): void {
 /* ---------- DELETE /api/admin/offers?part_id=&seller_id=&cond= ---------- */
 function api_admin_offer_delete(): void {
     require_method('DELETE');
-    require_admin();
+    require_admin('catalogue');
     $part = qp('part_id'); $seller = qp('seller_id'); $cond = qp('cond');
     if (!$part || !$seller || !$cond) fail('bad_request');
     $n = db()->prepare('DELETE FROM offers WHERE part_id = ? AND seller_id = ? AND cond = ?');
@@ -325,8 +339,8 @@ function api_admin_offer_delete(): void {
 /* ---------- GET /api/admin/sellers — with marketplace stats ---------- */
 function api_admin_sellers(): void {
     require_method('GET');
-    require_admin();
-    $rows = db()->query('SELECT s.*,
+    require_admin('catalogue');
+    $rows = db()->query('SELECT s.id,s.name,s.type,s.city,s.rating,s.orders_count,s.ret,s.verified,s.since_year,s.resp,s.plan,s.spec,
                          (SELECT COUNT(*) FROM offers o WHERE o.seller_id = s.id) AS offers_count,
                          (SELECT COUNT(DISTINCT o.part_id) FROM offers o WHERE o.seller_id = s.id) AS parts_count,
                          (SELECT COALESCE(SUM(oi.price * oi.qty),0) FROM order_items oi WHERE oi.seller_id = s.id) AS revenue
@@ -567,7 +581,7 @@ function api_admin_export(): void {
 /* ---------- GET /api/admin/imgs — image library for the picker ---------- */
 function api_admin_imgs(): void {
     require_method('GET');
-    require_admin();
+    require_admin('catalogue');
     $codes = [];
     $dir = rtrim((string)($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/img';
     if (is_dir($dir)) {
@@ -579,4 +593,61 @@ function api_admin_imgs(): void {
     }
     sort($codes, SORT_STRING);
     ok_out(['imgs' => array_values(array_unique($codes))]);
+}
+
+/* Case register shared with the dealer return workflow. */
+function api_admin_returns(): void {
+    require_method('GET');
+    require_admin('finance', 'support');
+    [$page, $per, $offset] = page_params();
+    $args = [];
+    $where = '';
+    $status = qp('status');
+    if ($status !== '') {
+        if (!in_array($status, ['requested','approved','received','refunded','rejected','closed'], true)) fail('invalid_status', 422);
+        $where = ' WHERE status = ?';
+        $args[] = $status;
+    }
+    $pdo = db();
+    $total = (int)qval($pdo, 'SELECT COUNT(*) FROM dealer_returns' . $where, $args);
+    $query = $pdo->prepare("SELECT id,order_no,seller_id,part_name,qty,amount,kind,reason,status,refund FROM dealer_returns $where ORDER BY id DESC LIMIT $per OFFSET $offset");
+    $query->execute($args);
+    ok_out(['cases' => $query->fetchAll(), 'page' => $page, 'pages' => max(1,(int)ceil($total/$per))]);
+}
+
+function api_admin_catalogue_review(): void {
+    require_method('GET','POST');
+    require_admin('catalogue');
+    $pdo = db();
+    $statuses = ['pending','approved','rejected','paused'];
+    if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+        [$page,$per,$offset] = page_params();
+        $status = qp('status','pending');
+        if (!in_array($status,$statuses,true)) fail('invalid_status',422);
+        $from = ' FROM offers o JOIN parts p ON p.id=o.part_id JOIN sellers s ON s.id=o.seller_id WHERE o.review_status=?';
+        $total = (int)qval($pdo,'SELECT COUNT(*)'.$from,[$status]);
+        $query = $pdo->prepare('SELECT o.id,o.part_id,o.seller_id,o.price,o.stock,o.cond,o.review_status,o.review_reason,p.name,p.oem,s.name AS dealer,s.verified'.$from." ORDER BY o.id LIMIT $per OFFSET $offset");
+        $query->execute([$status]);
+        $rows = $query->fetchAll();
+        $fit = $pdo->prepare('SELECT brand,model FROM fitment WHERE part_id=? ORDER BY brand,model');
+        foreach ($rows as &$row) {
+            $fit->execute([$row['part_id']]);
+            $row['fitment'] = $fit->fetchAll();
+        }
+        unset($row);
+        ok_out(['offers'=>$rows,'page'=>$page,'pages'=>max(1,(int)ceil($total/$per))]);
+    }
+    $in = json_in();
+    $id = (int)($in['id'] ?? 0);
+    $previous = (string)($in['previous'] ?? '');
+    $next = (string)($in['status'] ?? '');
+    $reason = trim((string)($in['reason'] ?? ''));
+    $allowed = ['pending'=>['approved','rejected'],'approved'=>['paused'],'paused'=>['approved'],'rejected'=>['approved']];
+    if (!in_array($next,$allowed[$previous] ?? [],true)) fail('invalid_transition',422);
+    if (($next !== 'approved' && $reason === '') || mb_strlen($reason)>300) fail('review_reason_required',422);
+    $update = $pdo->prepare('UPDATE offers SET review_status=?,review_reason=? WHERE id=? AND review_status=?');
+    $update->execute([$next,$reason,$id,$previous]);
+    if (!$update->rowCount()) fail('refresh_review',409);
+    admin_log('offer_review','offer',(string)$id,$previous.' → '.$next.' '.$reason);
+    ok_out(['status'=>$next]);
 }

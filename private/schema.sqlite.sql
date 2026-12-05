@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS parts (
 CREATE INDEX IF NOT EXISTS idx_parts_cat ON parts(cat);
 CREATE INDEX IF NOT EXISTS idx_parts_brand ON parts(brand);
 CREATE TABLE IF NOT EXISTS offers (
+  review_status VARCHAR(12) NOT NULL DEFAULT 'approved',
+  review_reason VARCHAR(300) NOT NULL DEFAULT '',
   id INTEGER PRIMARY KEY AUTOINCREMENT, part_id TEXT NOT NULL, seller_id TEXT NOT NULL,
   cond TEXT NOT NULL, price REAL NOT NULL, stock INTEGER NOT NULL DEFAULT 0,
   eta INTEGER DEFAULT 3, wty TEXT, preorder INTEGER NOT NULL DEFAULT 0,
@@ -136,3 +138,17 @@ CREATE TABLE IF NOT EXISTS seller_promos (
   max_discount REAL, used_count INTEGER NOT NULL DEFAULT 0, max_uses INTEGER,
   active INTEGER NOT NULL DEFAULT 1, starts_on TEXT, ends_on TEXT, created_at TEXT,
   UNIQUE (seller_id, code));
+CREATE TABLE IF NOT EXISTS order_shipments (
+  order_id INT NOT NULL,
+  seller_id VARCHAR(20) NOT NULL,
+  courier VARCHAR(60) NOT NULL,
+  tracking_no VARCHAR(60) NOT NULL,
+  shipped_at DATETIME NOT NULL,
+  PRIMARY KEY (order_id, seller_id),
+  FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+);
+
+DROP VIEW IF EXISTS published_offers;
+CREATE VIEW published_offers AS
+SELECT o.* FROM offers o JOIN sellers s ON s.id = o.seller_id
+WHERE o.review_status = 'approved' AND s.verified = 1;

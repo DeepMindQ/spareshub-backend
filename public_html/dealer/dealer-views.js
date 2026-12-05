@@ -255,7 +255,7 @@ async function viewListings() {
     ${list.map(o => {
       const ed = LST_EDITS[o.id] || {};
       return `<tr>
-      <td><div class="pd-cell"><img class="thumb" src="${imgSrc(o.img)}" alt="" onerror="this.style.visibility='hidden'"><div><b>${esc(o.name)}</b><span class="mono">${esc(o.oem || o.part_id)} · ${esc(o.cat || "")}</span></div></div></td>
+      <td><div class="pd-cell"><img class="thumb" src="${imgSrc(o.img)}" alt="" onerror="this.style.visibility='hidden'"><div><b>${esc(o.name)}</b><span class="mono">${esc(o.oem || o.part_id)} · ${esc(o.cat || "")}</span><small>${esc(o.review_status)} ${esc(o.review_reason || "")}</small></div></div></td>
       <td><span class="pill off">${esc(condT(o.cond))}</span></td>
       <td>${LST_F.bulk
         ? `<input class="inl" type="number" min="1" step="0.5" data-f="price" data-id="${o.id}" value="${ed.price != null ? ed.price : o.price}">`

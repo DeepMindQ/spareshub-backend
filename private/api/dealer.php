@@ -208,7 +208,7 @@ function api_dealer_offers(): void {
     $d = require_dealer();
     $sid = $d['id'];
     $pdo = db();
-    $st = $pdo->prepare("SELECT f.id, f.part_id, f.cond, f.price, f.stock, f.eta, f.wty, f.preorder, f.views, f.low_th,
+    $st = $pdo->prepare("SELECT f.id, f.part_id, f.cond, f.price, f.stock, f.eta, f.wty, f.preorder, f.views, f.low_th, f.review_status, f.review_reason,
                                 p.name, p.oem, p.cat, p.img, p.mrp, p.is_active,
                                 (SELECT MIN(f2.price) FROM offers f2 WHERE f2.part_id = f.part_id AND f2.cond = f.cond) lowest_price,
                                 (SELECT COUNT(*) FROM offers f3 WHERE f3.part_id = f.part_id AND f3.cond = f.cond) offer_count
@@ -227,7 +227,7 @@ function api_dealer_offers(): void {
                 'cat' => $r['cat'], 'img' => $r['img'], 'mrp' => (float)$r['mrp'],
                 'cond' => $r['cond'], 'price' => (float)$r['price'], 'stock' => (int)$r['stock'],
                 'eta' => (int)$r['eta'], 'wty' => $r['wty'], 'preorder' => (int)$r['preorder'] ? true : false,
-                'views' => (int)$r['views'], 'low_th' => (int)$r['low_th'], 'quality' => max(20, $quality),
+                'views' => (int)$r['views'], 'low_th' => (int)$r['low_th'], 'review_status' => $r['review_status'], 'review_reason' => $r['review_reason'], 'quality' => max(20, $quality),
                 'part_active' => (int)$r['is_active'] ? true : false,
                 'lowest_price' => (float)$r['lowest_price'], 'offer_count' => (int)$r['offer_count'],
                 'cheapest' => abs((float)$r['price'] - (float)$r['lowest_price']) < 0.001];
@@ -274,12 +274,11 @@ function api_dealer_offer_save(): void {
         dealer_check_undercut($pid, $cond, $sid, $price);
         ok_out(['offer_id' => (int)$ex['id'], 'updated' => true]);
     } else {
-        $pdo->prepare('INSERT INTO offers (part_id, seller_id, cond, price, stock, eta, wty, preorder, low_th) VALUES (?,?,?,?,?,?,?,?,?)')
-            ->execute([$pid, $sid, $cond, $price, $stock, $eta, $wty, $preorder, $low_th]);
+        $pdo->prepare('INSERT INTO offers (part_id, seller_id, cond, price, stock, eta, wty, preorder, low_th, review_status) VALUES (?,?,?,?,?,?,?,?,?,?)')
+            ->execute([$pid, $sid, $cond, $price, $stock, $eta, $wty, $preorder, $low_th, 'pending']);
         $newId = (int)$pdo->lastInsertId();   // capture BEFORE dealer_log() inserts admin_log rows
         dealer_log('dealer_offer_create', 'part', $pid, "$cond @ ₹$price");
-        dealer_check_undercut($pid, $cond, $sid, $price);
-        ok_out(['offer_id' => $newId, 'created' => true]);
+        ok_out(['offer_id' => $newId, 'created' => true, 'review_status' => 'pending']);
     }
 }
 
@@ -369,18 +368,20 @@ function api_dealer_orders(): void {
         foreach ($events as $e) if ($e['status'] === 'seller_accepted' && $e['note'] === $sid) $accepted = true;
         $deliveredAt = null;
         foreach ($events as $e) if ($e['status'] === 'delivered') $deliveredAt = $e['created_at'];
+        $shipments = array_column(order_shipments((int)$o['id']), null, 'seller_id');
+        $parcel = $shipments[$sid] ?? (count($sellers) === 1 ? $o : []);
         $out[] = [
             'oid' => (int)$o['id'], 'order_no' => $o['order_no'], 'created_at' => $o['created_at'],
             'customer' => $o['customer_name'], 'phone' => $o['phone'] ?? '', 'addr' => $o['addr'] ?? '',
             'pay' => $o['payment_method'], 'pay_status' => $o['payment_status'],
-            'status' => $o['order_status'], 'courier' => $o['courier'] ?? '', 'tracking_no' => $o['tracking_no'] ?? '',
+            'status' => $o['order_status'], 'courier' => $parcel['courier'] ?? '', 'tracking_no' => $parcel['tracking_no'] ?? '',
             'my_gross' => round($gross, 2),
             'my_items' => array_map(fn($m) => ['part_id' => $m['part_id'], 'name' => $m['part_name'], 'cond' => $m['cond'],
                                                'price' => (float)$m['price'], 'qty' => (int)$m['qty']], $mine),
             'multi_seller' => count($sellers) > 1,
             'accepted' => $accepted,
             'needs_accept' => $o['order_status'] === 'placed' && !$accepted,
-            'can_ship' => in_array($o['order_status'], ['placed', 'confirmed', 'packed'], true) && count($sellers) === 1,
+            'can_ship' => in_array($o['order_status'], ['placed', 'confirmed', 'packed'], true) && $o['payment_status'] === 'paid' && empty($parcel['tracking_no']),
             'delivered_at' => $deliveredAt,
             'notes' => array_map(fn($n) => ['id' => (int)$n['id'], 'kind' => $n['author_kind'], 'author' => $n['author'],
                                              'body' => $n['body'], 'at' => $n['created_at']], $notes),
@@ -415,6 +416,7 @@ function api_dealer_order_action(): void {
     $single = count($sellers) === 1 && $sellers[0] === $sid;
 
     if ($action === 'accept') {
+        if ($o['payment_status'] !== 'paid') fail('payment_required', 409);
         $chk = $pdo->prepare("SELECT id FROM order_events WHERE order_id = ? AND status = 'seller_accepted' AND note = ?");
         $chk->execute([$o['id'], $sid]);
         if ($chk->fetch()) fail('already_accepted', 409);
@@ -432,26 +434,9 @@ function api_dealer_order_action(): void {
     }
 
     if ($action === 'ship') {
-        if ($o['order_status'] === 'cancelled') fail('order_cancelled', 422);
-        if (in_array($o['order_status'], ['delivered', 'shipped'], true) && !empty($o['tracking_no'])) fail('already_shipped', 409);
-        $courier = trim((string)($in['courier'] ?? ''));
-        $tracking = trim((string)($in['tracking'] ?? ''));
-        if ($courier === '' || $tracking === '') fail('courier_required', 422);
-        if (mb_strlen($courier) > 60 || mb_strlen($tracking) > 60) fail('too_long', 422);
-        $pdo->prepare('UPDATE orders SET courier = ?, tracking_no = ?, updated_at = ? WHERE id = ?')
-            ->execute([$courier, $tracking, now_utc(), $o['id']]);
-        if ($single && in_array($o['order_status'], ['placed', 'confirmed', 'packed'], true)) {
-            $pdo->prepare("UPDATE orders SET order_status = 'shipped', updated_at = ? WHERE id = ?")->execute([now_utc(), $o['id']]);
-            $pdo->prepare("INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)")
-                ->execute([$o['id'], 'shipped', "by seller $sid — $courier $tracking", now_utc()]);
-            $newStatus = 'shipped';
-        } else {
-            $pdo->prepare("INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)")
-                ->execute([$o['id'], 'dispatched', "seller $sid — $courier $tracking (multi-seller order)", now_utc()]);
-            $newStatus = $o['order_status'];
-        }
-        dealer_log('dealer_ship', 'order', (string)$o['order_no'], "$courier $tracking");
-        ok_out(['shipped' => true, 'courier' => $courier, 'tracking_no' => $tracking, 'order_status' => $newStatus]);
+        $result = dispatch_shipment((int)$o['id'], $sid, (string)($in['courier'] ?? ''), (string)($in['tracking'] ?? ''));
+        dealer_log('dealer_ship', 'order', (string)$o['order_no'], $result['tracking_no']);
+        ok_out($result);
     }
 
     if ($action === 'bulk_accept') {
@@ -462,7 +447,7 @@ function api_dealer_order_action(): void {
             $st2 = $pdo->prepare('SELECT * FROM orders WHERE id = ? OR order_no = ?');
             $st2->execute([(int)$oidRaw, (string)$oidRaw]);
             $o2 = $st2->fetch();
-            if (!$o2) { $skipped++; continue; }
+            if (!$o2 || $o2['payment_status'] !== 'paid') { $skipped++; continue; }
             $myQ2 = $pdo->prepare('SELECT COUNT(*) FROM order_items WHERE order_id = ? AND seller_id = ?');
             $myQ2->execute([$o2['id'], $sid]);
             if (!(int)$myQ2->fetchColumn()) { $skipped++; continue; }
@@ -983,8 +968,8 @@ function api_dealer_bulk_upload(): void {
                 ->execute([$price, (int)$stock, $eta, $preorder, max(0, min(50, $low_th)), (int)$ex['id']]);
             $updated++;
         } else {
-            $pdo->prepare('INSERT INTO offers (part_id, seller_id, cond, price, stock, eta, preorder, low_th) VALUES (?,?,?,?,?,?,?,?)')
-                ->execute([$pid, $sid, $cond, $price, (int)$stock, $eta, $preorder, max(0, min(50, $low_th))]);
+            $pdo->prepare('INSERT INTO offers (part_id, seller_id, cond, price, stock, eta, preorder, low_th, review_status) VALUES (?,?,?,?,?,?,?,?,?)')
+                ->execute([$pid, $sid, $cond, $price, (int)$stock, $eta, $preorder, max(0, min(50, $low_th)), 'pending']);
             $created++;
         }
     }

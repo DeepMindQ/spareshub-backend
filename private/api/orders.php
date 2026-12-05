@@ -90,8 +90,8 @@ function api_order_create(): void {
     try {
         /* reserve stock atomically */
         foreach ($r['lines'] as $l) {
-            $st = $pdo->prepare('UPDATE offers SET stock = stock - ? WHERE part_id = ? AND seller_id = ? AND cond = ? AND stock >= ?');
-            $st->execute([$l['qty'], $l['pid'], $l['seller'], $l['cond'], $l['qty']]);
+            $st = $pdo->prepare('UPDATE offers SET stock = stock - ? WHERE part_id = ? AND seller_id = ? AND cond = ? AND stock >= ? AND review_status = ? AND EXISTS (SELECT 1 FROM sellers s WHERE s.id = offers.seller_id AND s.verified = 1 AND s.vacation = 0)');
+            $st->execute([$l['qty'], $l['pid'], $l['seller'], $l['cond'], $l['qty'], 'approved']);
             if (!$st->rowCount()) throw new RuntimeException('out_of_stock:' . $l['pid']);
         }
         $orderNo = $GLOBALS['SH_CFG']['order_prefix'] . '-' . date('ymd') . '-' . strtoupper(rand_token(4));
@@ -221,7 +221,7 @@ function api_order_view(string $orderNo): void {
     $o = $st->fetch();
     if (!$o) fail('not_found', 404);
     $u = current_user();
-    $isOwner = $u && ((int)$o['user_id'] === (int)$u['id'] || $u['role'] === 'admin');
+    $isOwner = $u && ((int)$o['user_id'] === (int)$u['id'] || in_array($u['role'], ['admin','dispatch','support','finance'], true));
     if (!$isOwner) fail('forbidden', 403);
     ok_out(['order' => order_to_api($o)]);
 }

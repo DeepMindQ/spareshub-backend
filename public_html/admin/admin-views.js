@@ -183,7 +183,7 @@ async function viewOrders() {
       <input id="oto" type="date" value="${esc(ORD_F.to)}" title="${esc(t("to"))}" style="width:140px">
       <button class="btn" id="oGo">${esc(t("apply"))}</button>
       <button class="btn ghost" id="oRst">${esc(t("reset"))}</button>
-      <button class="btn ghost" id="oCsv">${esc(t("export_csv"))}</button>
+      <button class="btn ghost" id="oCsv" ${ME.role === "admin" ? "" : "hidden"}>${esc(t("export_csv"))}</button>
     </div>
     <div class="tbl-wrap"><table><thead><tr>
       <th>${esc(t("order"))}</th><th>${esc(t("customer"))}</th><th class="hide-sm">${esc(t("items"))}</th>
@@ -196,7 +196,7 @@ async function viewOrders() {
       <td><b>${inr(o.total)}</b></td>
       <td><span class="pill ${esc(o.payment_status)}">${esc(payT(o.payment_status))}</span><br><span class="pill ${o.pay === "razorpay" ? "rzp" : "cod"}">${esc(pmT(o.pay))}</span></td>
       <td><span class="pill ${esc(o.status_label)}">${esc(stT(o.status_label))}</span></td>
-      <td class="hide-sm">${o.courier ? `<span class="hint">${esc(o.courier)}<br>${esc(o.tracking_no || "")}</span>` : `<span class="hint">${esc(t("no_tracking"))}</span>`}</td>
+      <td class="hide-sm">${o.shipments?.length ? o.shipments.map(s => `<div class="hint">${esc(s.seller_id)} · ${esc(s.courier)} · ${esc(s.tracking_no)}</div>`).join("") : o.courier ? `<span class="hint">${esc(o.courier)}<br>${esc(o.tracking_no || "")}</span>` : `<span class="hint">${esc(t("no_tracking"))}</span>`}</td>
       <td><button class="btn ghost sm" data-view="${esc(o.id)}">${esc(t("view"))}</button></td>
     </tr>`).join("") || `<tr><td colspan="8" class="hint">${esc(t("no_data"))}</td></tr>`}
     </tbody></table></div>
@@ -228,15 +228,15 @@ function customerNameOf(o) {
 
 /* ---------- order detail modal ---------- */
 async function openOrderModal(orderNo) {
-  const j = await api("/admin/orders?q=" + encodeURIComponent(orderNo)).catch(() => null);
-  const o = j && j.orders && j.orders[0];
+  const j = await api("/orders/" + encodeURIComponent(orderNo)).catch(() => null);
+  const o = j && j.order;
   if (!o) { toast(t("no_data"), "warn"); return; }
-  const bySeller = {};
+  const bySeller = Object.create(null);
   for (const it of o.items) {
-    const key = it.seller_name || it.seller || "?";
+    const key = it.seller;
     (bySeller[key] = bySeller[key] || []).push(it);
   }
-  const paySel = ps => PAY_STATUSES.map(x => `<option value="${x}" ${ps === x ? "selected" : ""}>${esc(payT(x))}</option>`).join("");
+  const paySel = ps => (o.pay === "cod" && ps === "pending" ? ["pending", "paid"] : [ps]).map(x => `<option value="${x}" ${ps === x ? "selected" : ""}>${esc(payT(x))}</option>`).join("");
   modal(`
   <h3>${esc(t("order_detail"))} <span class="mono">${esc(o.id)}</span></h3>
   <div class="mh">${esc(o.date)} ·
@@ -246,7 +246,7 @@ async function openOrderModal(orderNo) {
   </div>
   <div class="sec-t">${esc(t("items"))} · ${esc(t("group_seller"))}</div>
   ${Object.entries(bySeller).map(([seller, items]) => `
-    <div class="grp-h">${esc(t("inv_sold_by"))}: ${esc(seller)}</div>
+    <div class="grp-h">${esc(t("inv_sold_by"))}: ${esc(items[0].seller_name || seller)}</div>
     <ul style="list-style:none;font-size:13px">
       ${items.map(it => `<li style="display:flex;gap:8px;padding:5px 0;border-bottom:1px dashed var(--line)">
         <b style="flex:1">${esc(it.name)}</b>
@@ -280,25 +280,30 @@ async function openOrderModal(orderNo) {
   <div class="grid2">
     <label><span>${esc(t("status"))}</span>
       <div style="display:flex;gap:8px">
-        <select id="omSt">${STATUSES.map(x => `<option value="${x}" ${o.status_label === x ? "selected" : ""}>${esc(stT(x))}</option>`).join("")}</select>
+        <select id="omSt">${STATUSES.filter(x => x !== "shipped" || x === o.status_label).map(x => `<option value="${x}" ${o.status_label === x ? "selected" : ""}>${esc(stT(x))}</option>`).join("")}</select>
         <button class="btn" id="omStSave" style="flex:0 0 auto">${esc(t("update"))}</button>
       </div>
     </label>
     <label><span>${esc(t("pay_status"))}</span>
       <div style="display:flex;gap:8px">
-        <select id="omPay">${paySel(o.payment_status)}</select>
-        <button class="btn" id="omPaySave" style="flex:0 0 auto">${esc(t("update"))}</button>
+        <select id="omPay" ${o.pay === "cod" && o.payment_status === "pending" ? "" : "disabled"}>${paySel(o.payment_status)}</select>
+        <button class="btn" id="omPaySave" ${o.pay === "cod" && o.payment_status === "pending" ? "" : "disabled"} style="flex:0 0 auto">${esc(t("update"))}</button>
       </div>
     </label>
   </div>
   <div class="grid2">
-    <label><span>${esc(t("courier"))} + ${esc(t("tracking"))}</span>
-      <div style="display:flex;gap:8px">
-        <input id="omCour" value="${esc(o.courier || "")}" placeholder="Delhivery" style="flex:1">
-        <input id="omTrk" value="${esc(o.tracking_no || "")}" placeholder="DL123456789" style="flex:1">
-        <button class="btn" id="omTrkSave" style="flex:0 0 auto">${esc(t("save"))}</button>
-      </div>
-    </label>
+    <div>
+      ${Object.entries(bySeller).map(([seller, items]) => {
+        const parcel = o.shipments.find(row => row.seller_id === seller);
+        const label = esc(items[0].seller_name || seller);
+        if (parcel) return `<p><b>${label}</b> · ${esc(parcel.courier)} · ${esc(parcel.tracking_no)}</p>`;
+        if (!["admin","dispatch"].includes(ME.role) || o.payment_status !== "paid" || !["placed","confirmed","packed"].includes(o.status_label)) return `<p>${label} · ${esc(t("no_tracking"))}</p>`;
+        return `<form data-dispatch="${esc(seller)}"><b>${label}</b>
+          <label>${esc(t("courier"))}<input name="courier" maxlength="60" required></label>
+          <label>${esc(t("tracking"))}<input name="tracking_no" maxlength="60" required></label>
+          <button class="btn">${esc(stT("shipped"))}</button></form>`;
+      }).join("")}
+    </div>
     <label><span>${esc(t("save_note"))}</span>
       <div style="display:flex;gap:8px">
         <input id="omNote" placeholder="${esc(t("note_ph"))}" style="flex:1">
@@ -311,6 +316,12 @@ async function openOrderModal(orderNo) {
     ${o.status_label !== "cancelled" && o.status_label !== "delivered" ? `<button class="btn bad" id="omCancel">${esc(t("cancel_order"))}</button>` : ""}
   </div>
   <div class="err" id="omErr"></div>`, () => {
+    if (ME.role !== "admin") {
+      for (const id of ["omPay","omPaySave","omSt","omStSave","omCancel","omNote","omNoteSave"]) {
+        const control = document.getElementById(id);
+        if (control) control.disabled = true;
+      }
+    }
     const put = async body => {
       try {
         await api("/admin/orders/" + o.oid, { method: "PUT", body: JSON.stringify(body) });
@@ -322,7 +333,21 @@ async function openOrderModal(orderNo) {
       put({ order_status: $("#omSt").value, note: $("#omNote").value.trim() || undefined });
     };
     $("#omPaySave").onclick = () => put({ payment_status: $("#omPay").value });
-    $("#omTrkSave").onclick = () => put({ courier: $("#omCour").value.trim(), tracking_no: $("#omTrk").value.trim() });
+    document.querySelectorAll("form[data-dispatch]").forEach(form => {
+      form.onsubmit = async event => {
+        event.preventDefault();
+        const button = form.querySelector("button");
+        button.disabled = true;
+        try {
+          const fields = Object.fromEntries(new FormData(form));
+          await api("/admin/dispatch/" + o.oid, {method: "POST", body: JSON.stringify({...fields, seller_id: form.dataset.dispatch})});
+          closeModal();
+          await viewOrders();
+          await openOrderModal(o.id);
+        } catch (error) { $("#omErr").textContent = error.message; }
+        finally { button.disabled = false; }
+      };
+    });
     $("#omNoteSave").onclick = () => put({ note: $("#omNote").value.trim() });
     $("#omInv").onclick = () => printInvoice(o);
     const cn = $("#omCancel");
@@ -441,7 +466,7 @@ async function viewProducts() {
       </select>
       <button class="btn" id="pGo">${esc(t("apply"))}</button>
       <div class="sp"></div>
-      <button class="btn ghost" id="pCsv">${esc(t("export_csv"))}</button>
+      <button class="btn ghost" id="pCsv" ${ME.role === "admin" ? "" : "hidden"}>${esc(t("export_csv"))}</button>
       <button class="btn" id="pNew">+ ${esc(t("new_product"))}</button>
     </div>
     <div id="bulkBar" style="display:none;margin:0 0 10px">
