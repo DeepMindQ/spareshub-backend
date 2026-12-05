@@ -169,8 +169,9 @@ function cartCount() { return S.cart.reduce((a, c) => a + c.q, 0); }
 function cartItem(pid, oi) { return S.cart.find(c => c.pid === pid && c.oi === oi); }
 function cartAdd(pid, oi, q) {
   const p = partById(pid); if (!p) return false;
+  const offer = p.offers[oi]; if (!offer || (offer.stock < 1 && !offer.preorder)) return false;
   const it = cartItem(pid, oi);
-  if (it) it.q += (q || 1); else S.cart.push({ pid, oi, q: q || 1 });
+  if (it) it.q += (q || 1); else S.cart.push({ pid, oi, seller: offer.seller, cond: offer.cond, q: q || 1 });
   save(); updateChrome(); return true;
 }
 function cartGroups() {
