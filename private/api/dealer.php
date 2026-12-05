@@ -208,7 +208,7 @@ function api_dealer_offers(): void {
     $d = require_dealer();
     $sid = $d['id'];
     $pdo = db();
-    $st = $pdo->prepare("SELECT f.id, f.part_id, f.cond, f.price, f.stock, f.eta, f.wty, f.preorder, f.views, f.low_th,
+    $st = $pdo->prepare("SELECT f.id, f.part_id, f.cond, f.price, f.stock, f.eta, f.wty, f.preorder, f.views, f.low_th, f.review_status, f.review_reason,
                                 p.name, p.oem, p.cat, p.img, p.mrp, p.is_active,
                                 (SELECT MIN(f2.price) FROM offers f2 WHERE f2.part_id = f.part_id AND f2.cond = f.cond) lowest_price,
                                 (SELECT COUNT(*) FROM offers f3 WHERE f3.part_id = f.part_id AND f3.cond = f.cond) offer_count
@@ -227,7 +227,7 @@ function api_dealer_offers(): void {
                 'cat' => $r['cat'], 'img' => $r['img'], 'mrp' => (float)$r['mrp'],
                 'cond' => $r['cond'], 'price' => (float)$r['price'], 'stock' => (int)$r['stock'],
                 'eta' => (int)$r['eta'], 'wty' => $r['wty'], 'preorder' => (int)$r['preorder'] ? true : false,
-                'views' => (int)$r['views'], 'low_th' => (int)$r['low_th'], 'quality' => max(20, $quality),
+                'views' => (int)$r['views'], 'low_th' => (int)$r['low_th'], 'review_status' => $r['review_status'], 'review_reason' => $r['review_reason'], 'quality' => max(20, $quality),
                 'part_active' => (int)$r['is_active'] ? true : false,
                 'lowest_price' => (float)$r['lowest_price'], 'offer_count' => (int)$r['offer_count'],
                 'cheapest' => abs((float)$r['price'] - (float)$r['lowest_price']) < 0.001];
@@ -274,12 +274,11 @@ function api_dealer_offer_save(): void {
         dealer_check_undercut($pid, $cond, $sid, $price);
         ok_out(['offer_id' => (int)$ex['id'], 'updated' => true]);
     } else {
-        $pdo->prepare('INSERT INTO offers (part_id, seller_id, cond, price, stock, eta, wty, preorder, low_th) VALUES (?,?,?,?,?,?,?,?,?)')
-            ->execute([$pid, $sid, $cond, $price, $stock, $eta, $wty, $preorder, $low_th]);
+        $pdo->prepare('INSERT INTO offers (part_id, seller_id, cond, price, stock, eta, wty, preorder, low_th, review_status) VALUES (?,?,?,?,?,?,?,?,?,?)')
+            ->execute([$pid, $sid, $cond, $price, $stock, $eta, $wty, $preorder, $low_th, 'pending']);
         $newId = (int)$pdo->lastInsertId();   // capture BEFORE dealer_log() inserts admin_log rows
         dealer_log('dealer_offer_create', 'part', $pid, "$cond @ ₹$price");
-        dealer_check_undercut($pid, $cond, $sid, $price);
-        ok_out(['offer_id' => $newId, 'created' => true]);
+        ok_out(['offer_id' => $newId, 'created' => true, 'review_status' => 'pending']);
     }
 }
 
@@ -969,8 +968,8 @@ function api_dealer_bulk_upload(): void {
                 ->execute([$price, (int)$stock, $eta, $preorder, max(0, min(50, $low_th)), (int)$ex['id']]);
             $updated++;
         } else {
-            $pdo->prepare('INSERT INTO offers (part_id, seller_id, cond, price, stock, eta, preorder, low_th) VALUES (?,?,?,?,?,?,?,?)')
-                ->execute([$pid, $sid, $cond, $price, (int)$stock, $eta, $preorder, max(0, min(50, $low_th))]);
+            $pdo->prepare('INSERT INTO offers (part_id, seller_id, cond, price, stock, eta, preorder, low_th, review_status) VALUES (?,?,?,?,?,?,?,?,?)')
+                ->execute([$pid, $sid, $cond, $price, (int)$stock, $eta, $preorder, max(0, min(50, $low_th)), 'pending']);
             $created++;
         }
     }

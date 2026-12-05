@@ -16,7 +16,7 @@ function api_bootstrap(): void {
                                  'f' => json_decode($m['fuels'] ?: '[]', true), 'v' => json_decode($m['variants'] ?: '[]', true)];
 
     $sellers = [];
-    foreach ($pdo->query('SELECT * FROM sellers ORDER BY name') as $s)
+    foreach ($pdo->query('SELECT * FROM sellers WHERE verified = 1 ORDER BY name') as $s)
         $sellers[] = ['id' => $s['id'], 'name' => $s['name'], 'type' => $s['type'], 'city' => $s['city'],
                       'rating' => (float)$s['rating'], 'orders' => $s['orders_count'], 'ret' => (float)$s['ret'],
                       'verified' => (bool)$s['verified'], 'since' => (int)$s['since_year'], 'resp' => (int)$s['resp'],
@@ -36,7 +36,7 @@ function api_bootstrap(): void {
     }
 
     $parts = [];
-    $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name FROM offers o LEFT JOIN sellers s ON s.id = o.seller_id WHERE o.part_id = ? ORDER BY o.price');
+    $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name FROM published_offers o JOIN sellers s ON s.id = o.seller_id WHERE o.part_id = ? ORDER BY o.price');
     $stF = $pdo->prepare('SELECT brand, model FROM fitment WHERE part_id = ?');
     foreach ($pdo->query('SELECT * FROM parts WHERE is_active = 1 ORDER BY id') as $p) {
         $stO->execute([$p['id']]);
@@ -47,6 +47,7 @@ function api_bootstrap(): void {
                          'stock' => (int)$o['stock'], 'low' => (int)$o['stock'] <= 5, 'eta' => (int)$o['eta'],
                          'wty' => $o['wty'], 'preorder' => (bool)$o['preorder'], 'insp' => null];
         }
+        if (!$offers) continue;
         $stF->execute([$p['id']]);
         $fits = [];
         foreach ($stF->fetchAll() as $f) $fits[] = $f['brand'] . '|' . $f['model'];
@@ -80,7 +81,7 @@ function coupon_active_now(array $c): bool {
 /* GET /api/products — server-side search (future native apps / pagination) */
 function api_products(): void {
     $pdo = db();
-    $w = ['p.is_active = 1']; $args = [];
+    $w = ['p.is_active = 1', 'EXISTS (SELECT 1 FROM published_offers f WHERE f.part_id = p.id)']; $args = [];
     if (($q = qp('q')) !== '') { $w[] = '(p.name LIKE ? OR p.brand LIKE ? OR p.oem LIKE ? OR p.oes LIKE ?)'; $like = "%$q%"; array_push($args, $like, $like, $like, $like); }
     if (($cat = qp('cat')) !== '') { $w[] = 'p.cat = ?'; $args[] = $cat; }
     if (($brand = qp('brand')) !== '') { $w[] = 'p.brand = ?'; $args[] = $brand; }
@@ -114,12 +115,12 @@ function api_products(): void {
 /* GET /api/products/{id} */
 function api_product_detail(string $id): void {
     $pdo = db();
-    $st = $pdo->prepare('SELECT * FROM parts WHERE id = ? AND is_active = 1');
+    $st = $pdo->prepare('SELECT * FROM parts WHERE id = ? AND is_active = 1 AND EXISTS (SELECT 1 FROM published_offers f WHERE f.part_id = parts.id)');
     $st->execute([$id]);
     $p = $st->fetch();
     if (!$p) fail('not_found', 404);
     $offers = [];
-    $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name, s.rating AS seller_rating FROM offers o LEFT JOIN sellers s ON s.id = o.seller_id WHERE o.part_id = ? ORDER BY o.price');
+    $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name, s.rating AS seller_rating FROM published_offers o JOIN sellers s ON s.id = o.seller_id WHERE o.part_id = ? ORDER BY o.price');
     $stO->execute([$id]);
     foreach ($stO->fetchAll() as $o)
         $offers[] = ['seller' => $o['seller_id'], 'seller_name' => $o['seller_name'], 'cond' => $o['cond'],
@@ -147,12 +148,12 @@ function api_product_detail(string $id): void {
 function api_shop(string $sid): void {
     require_method('GET');
     $pdo = db();
-    $st = $pdo->prepare('SELECT id, name, type, city, rating, orders_count, ret, verified, since_year, resp, plan, spec, vacation, shop_tag FROM sellers WHERE id = ?');
+    $st = $pdo->prepare('SELECT id, name, type, city, rating, orders_count, ret, verified, since_year, resp, plan, spec, vacation, shop_tag FROM sellers WHERE verified = 1 AND id = ?');
     $st->execute([trim($sid)]);
     $s = $st->fetch();
     if (!$s) fail('not_found', 404);
     $of = $pdo->prepare("SELECT f.part_id, f.cond, f.price, f.stock, f.eta, f.preorder, p.name, p.img, p.cat, p.rating
-                         FROM offers f JOIN parts p ON p.id = f.part_id
+                         FROM published_offers f JOIN parts p ON p.id = f.part_id
                          WHERE f.seller_id = ? AND p.is_active = 1
                          ORDER BY p.name LIMIT 300");
     $of->execute([$s['id']]);

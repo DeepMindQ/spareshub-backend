@@ -16,3 +16,29 @@ jobs:
           find private public_html/api -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
           for script in public_html/admin/*.js; do node --check "$script"; done
           python3 tests/admin_operations.py --browser
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: fixture
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: fixit_test
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install database test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y php-cli php-mysql php-mbstring mysql-client
+          python3 -m pip install 'PyMySQL[rsa]' --break-system-packages
+      - name: Exercise admin workflows on MySQL
+        env:
+          MYSQL_PWD: fixture
+          ADMIN_TEST_MYSQL: "1"
+        run: |
+          mysql -h 127.0.0.1 -u root fixit_test < private/schema.mysql.sql
+          python3 tests/admin_operations.py

@@ -4,6 +4,7 @@
 /* ================= i18n ================= */
 const I18N = {
 en: {
+  nav_catalogue_review: "Catalogue review",
   nav_employees: "Employees", nav_returns: "Returns",
   app: "Admin",
   nav_over: "Overview", nav_manage: "Manage", nav_system: "System",
@@ -83,6 +84,7 @@ en: {
   no_offers: "No offers yet — add the first seller offer.", all_cond: "All conditions",
 },
 hi: {
+  nav_catalogue_review: "कैटलॉग समीक्षा",
   nav_employees: "कर्मचारी", nav_returns: "रिटर्न",
   app: "एडमिन",
   nav_over: "अवलोकन", nav_manage: "प्रबंधन", nav_system: "सिस्टम",
@@ -162,6 +164,7 @@ hi: {
   no_offers: "अभी कोई ऑफ़र नहीं — पहला विक्रेता ऑफ़र जोड़ें।", all_cond: "सभी स्थितियाँ",
 },
 mr: {
+  nav_catalogue_review: "कॅटलॉग परीक्षण",
   nav_employees: "कर्मचारी", nav_returns: "परतावा",
   app: "अ‍ॅडमिन",
   nav_over: "आढावा", nav_manage: "व्यवस्थापन", nav_system: "प्रणाली",
@@ -322,7 +325,7 @@ function dShort(s) { const d = new Date(String(s).replace(" ", "T") + (String(s)
 function dFull(s)  { const d = new Date(String(s).replace(" ", "T") + (String(s).includes("Z") ? "" : "Z")); return isNaN(d) ? esc(s) : d.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }); }
 
 /* ================= shell ================= */
-const STAFF_TABS = { dispatch: ["orders"], catalogue: ["products"], finance: ["orders","returns"], support: ["orders","returns"] };
+const STAFF_TABS = { dispatch: ["orders"], catalogue: ["products","catalogue_review"], finance: ["orders","returns"], support: ["orders","returns"] };
 function consoleTabs(role) { return role === "admin" ? NAV.filter(n => n.id).map(n => n.id) : (Object.hasOwn(STAFF_TABS, role) ? STAFF_TABS[role] : []); }
 const NAV = [
   { group: "nav_over" },
@@ -335,6 +338,7 @@ const NAV = [
   { id: "customers",icon: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>' },
   { group: "nav_system" },
   { id: "returns", icon: '<path d="M8 8H3l4-4M3 8h11a6 6 0 1 1 0 12h-4"/>' },
+  { id: "catalogue_review", icon: '<path d="m4 12 5 5L20 6"/>' },
   { id: "employees", icon: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>' },
   { id: "settings", icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>' },
   { id: "log",      icon: '<path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/>' },
@@ -389,7 +393,7 @@ function load(tab) {
   renderSidebar(); renderTop();
   $("#main").innerHTML = SKELETON;
   const fn = { dash: viewDash, orders: viewOrders, products: viewProducts, sellers: viewSellers,
-               coupons: viewCoupons, customers: viewCustomers, settings: viewSettings, employees: viewEmployees, returns: viewAdminReturns, log: viewLog }[tab];
+               coupons: viewCoupons, customers: viewCustomers, settings: viewSettings, employees: viewEmployees, returns: viewAdminReturns, catalogue_review: viewCatalogueReview, log: viewLog }[tab];
   if (!fn) { location.hash = "#/dash"; return; }
   Promise.resolve().then(fn).catch(e => { $("#main").innerHTML = `<div class="card panel"><div class="err">${esc(t("error_occurred"))}${esc(e.message)}</div></div>`; });
 }

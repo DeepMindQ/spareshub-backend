@@ -103,6 +103,8 @@ CREATE TABLE IF NOT EXISTS parts (
 );
 
 CREATE TABLE IF NOT EXISTS offers (
+  review_status VARCHAR(12) NOT NULL DEFAULT 'approved',
+  review_reason VARCHAR(300) NOT NULL DEFAULT '',
   id INT AUTO_INCREMENT PRIMARY KEY,
   part_id VARCHAR(20) NOT NULL,
   seller_id VARCHAR(20) NOT NULL,
@@ -347,3 +349,8 @@ CREATE TABLE IF NOT EXISTS order_shipments (
   PRIMARY KEY (order_id, seller_id),
   FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
 );
+
+DROP VIEW IF EXISTS published_offers;
+CREATE VIEW published_offers AS
+SELECT o.* FROM offers o JOIN sellers s ON s.id = o.seller_id
+WHERE o.review_status = 'approved' AND s.verified = 1;

@@ -215,7 +215,7 @@ function dealer_promo_pricing(string $code, array $items, float $subFull): array
     /* seller scope: sum only that seller's lines */
     $sellerSub = 0.0;
     if ($items) {
-        $q = $pdo->prepare('SELECT price FROM offers WHERE part_id = ? AND seller_id = ? AND cond = ?');
+        $q = $pdo->prepare('SELECT price FROM published_offers WHERE part_id = ? AND seller_id = ? AND cond = ?');
         foreach ($items as $it) {
             $pid = (string)($it['pid'] ?? ''); $qty = max(1, min(9, (int)($it['qty'] ?? 1)));
             $q->execute([$pid, $p['seller_id'], (string)($it['cond'] ?? '')]);
@@ -247,7 +247,7 @@ function cart_pricing(array $items, ?string $coupon_code, string $pin): array {
         $pid = (string)($it['pid'] ?? ''); $qty = max(1, min(9, (int)($it['qty'] ?? 1)));
         $seller = (string)($it['seller'] ?? ''); $cond = (string)($it['cond'] ?? '');
         $st = $pdo->prepare('SELECT p.id, p.name, p.mrp, p.img, p.bulky, p.hazmat, p.is_active, o.price, o.stock, o.preorder, s.vacation
-                             FROM parts p JOIN offers o ON o.part_id = p.id AND o.seller_id = ? AND o.cond = ?
+                             FROM parts p JOIN published_offers o ON o.part_id = p.id AND o.seller_id = ? AND o.cond = ?
                              JOIN sellers s ON s.id = o.seller_id
                              WHERE p.id = ?');
         $st->execute([$seller, $cond, $pid]);

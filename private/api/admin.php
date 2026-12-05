@@ -340,7 +340,7 @@ function api_admin_offer_delete(): void {
 function api_admin_sellers(): void {
     require_method('GET');
     require_admin('catalogue');
-    $rows = db()->query('SELECT s.*,
+    $rows = db()->query('SELECT s.id,s.name,s.type,s.city,s.rating,s.orders_count,s.ret,s.verified,s.since_year,s.resp,s.plan,s.spec,
                          (SELECT COUNT(*) FROM offers o WHERE o.seller_id = s.id) AS offers_count,
                          (SELECT COUNT(DISTINCT o.part_id) FROM offers o WHERE o.seller_id = s.id) AS parts_count,
                          (SELECT COALESCE(SUM(oi.price * oi.qty),0) FROM order_items oi WHERE oi.seller_id = s.id) AS revenue
@@ -613,4 +613,41 @@ function api_admin_returns(): void {
     $query = $pdo->prepare("SELECT id,order_no,seller_id,part_name,qty,amount,kind,reason,status,refund FROM dealer_returns $where ORDER BY id DESC LIMIT $per OFFSET $offset");
     $query->execute($args);
     ok_out(['cases' => $query->fetchAll(), 'page' => $page, 'pages' => max(1,(int)ceil($total/$per))]);
+}
+
+function api_admin_catalogue_review(): void {
+    require_method('GET','POST');
+    require_admin('catalogue');
+    $pdo = db();
+    $statuses = ['pending','approved','rejected','paused'];
+    if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+        [$page,$per,$offset] = page_params();
+        $status = qp('status','pending');
+        if (!in_array($status,$statuses,true)) fail('invalid_status',422);
+        $from = ' FROM offers o JOIN parts p ON p.id=o.part_id JOIN sellers s ON s.id=o.seller_id WHERE o.review_status=?';
+        $total = (int)qval($pdo,'SELECT COUNT(*)'.$from,[$status]);
+        $query = $pdo->prepare('SELECT o.id,o.part_id,o.seller_id,o.price,o.stock,o.cond,o.review_status,o.review_reason,p.name,p.oem,s.name AS dealer,s.verified'.$from." ORDER BY o.id LIMIT $per OFFSET $offset");
+        $query->execute([$status]);
+        $rows = $query->fetchAll();
+        $fit = $pdo->prepare('SELECT brand,model FROM fitment WHERE part_id=? ORDER BY brand,model');
+        foreach ($rows as &$row) {
+            $fit->execute([$row['part_id']]);
+            $row['fitment'] = $fit->fetchAll();
+        }
+        unset($row);
+        ok_out(['offers'=>$rows,'page'=>$page,'pages'=>max(1,(int)ceil($total/$per))]);
+    }
+    $in = json_in();
+    $id = (int)($in['id'] ?? 0);
+    $previous = (string)($in['previous'] ?? '');
+    $next = (string)($in['status'] ?? '');
+    $reason = trim((string)($in['reason'] ?? ''));
+    $allowed = ['pending'=>['approved','rejected'],'approved'=>['paused'],'paused'=>['approved'],'rejected'=>['approved']];
+    if (!in_array($next,$allowed[$previous] ?? [],true)) fail('invalid_transition',422);
+    if (($next !== 'approved' && $reason === '') || mb_strlen($reason)>300) fail('review_reason_required',422);
+    $update = $pdo->prepare('UPDATE offers SET review_status=?,review_reason=? WHERE id=? AND review_status=?');
+    $update->execute([$next,$reason,$id,$previous]);
+    if (!$update->rowCount()) fail('refresh_review',409);
+    admin_log('offer_review','offer',(string)$id,$previous.' → '.$next.' '.$reason);
+    ok_out(['status'=>$next]);
 }

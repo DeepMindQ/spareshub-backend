@@ -353,3 +353,39 @@ async function viewAdminReturns(status = "", page = 1) {
   $("#pgNext").onclick = () => viewAdminReturns(status, page + 1);
   $$("[data-case-order]").forEach(button => button.onclick = () => openOrderModal(button.dataset.caseOrder));
 }
+
+async function viewCatalogueReview(status = "pending", page = 1) {
+  const {offers, pages} = await api("/admin/catalogue-review?" + new URLSearchParams({status,page}));
+  const words = {
+    en: ["Pending","Approved","Rejected","Paused","Approve","Reject","Pause","Decision reason","Fitment unspecified"],
+    hi: ["लंबित","स्वीकृत","अस्वीकृत","स्थगित","स्वीकार करें","अस्वीकार करें","रोकें","कारण","फिटमेंट उपलब्ध नहीं"],
+    mr: ["प्रलंबित","मंजूर","नामंजूर","स्थगित","मंजूर करा","नाकारा","थांबवा","कारण","फिटमेंट उपलब्ध नाही"]
+  }[LANG];
+  const states = ["pending","approved","rejected","paused"];
+  const actions = status === "pending" ? ["approved","rejected"] : status === "approved" ? ["paused"] : ["approved"];
+  $("#main").innerHTML = `<section class="card panel"><label>${esc(t("status"))}
+    <select id="reviewStatus">${states.map((s,i) => `<option value="${s}" ${s===status?"selected":""}>${esc(words[i])}</option>`).join("")}</select></label>
+    <div class="tbl-wrap"><table><thead><tr><th>${esc(t("items"))}</th><th>${esc(t("nav_sellers"))}</th>
+    <th>${esc(t("price"))}</th><th>${esc(t("actions"))}</th></tr></thead><tbody>
+    ${offers.map(o => `<tr data-offer="${Number(o.id)}"><td><b>${esc(o.name)}</b> · ${esc(o.cond)}<br>${esc(o.oem || o.part_id)}
+    <br>${esc(o.fitment.map(f => f.brand+" "+f.model).join(", ") || words[8])}</td>
+    <td>${esc(o.dealer)}<br>${esc(t(Number(o.verified)?"verified":"unverified"))}</td>
+    <td>${inr(o.price)}<br>${esc(t("stock"))} · ${Number(o.stock)}</td>
+    <td>${esc(o.review_reason)}<input aria-label="${esc(words[7])}" placeholder="${esc(words[7])}" maxlength="300">
+    ${actions.map(a=>`<button class="btn ghost sm" data-review="${a}">${esc(words[{approved:4,rejected:5,paused:6}[a]])}</button>`).join("")}</td></tr>`).join("") || `<tr><td colspan="4">${esc(t("no_data"))}</td></tr>`}</tbody></table></div>
+    ${pagerHtml(page,pages)}<div id="reviewError" role="alert"></div></section>`;
+  $("#reviewStatus").onchange = e => viewCatalogueReview(e.target.value);
+  $("#pgPrev").onclick = () => viewCatalogueReview(status,page-1);
+  $("#pgNext").onclick = () => viewCatalogueReview(status,page+1);
+  $$("[data-review]").forEach(button => button.onclick = async () => {
+    const row = button.closest("tr");
+    button.disabled = true;
+    try {
+      await api("/admin/catalogue-review",{method:"POST",body:JSON.stringify({
+        id:Number(row.dataset.offer),previous:status,status:button.dataset.review,reason:row.querySelector("input").value
+      })});
+      await viewCatalogueReview(status,page);
+    } catch (error) { $("#reviewError").textContent = error.message; }
+    finally { button.disabled = false; }
+  });
+}

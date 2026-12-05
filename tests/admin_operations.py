@@ -36,6 +36,33 @@ def exercise(url):
 
     owner = login("owner")
     buyer = login("buyer")
+    reviewer = login("catalogue")
+    dealer = call("dealer/login","POST",{"email":"seller@test.invalid","password":"fixture-password-123"})["token"]
+    offer = {"part_id":"P101","cond":"OEM","price":149,"stock":4}
+    offer_id = call("dealer/offers","POST",offer,dealer)["offer_id"]
+    cart = {"items":[{"pid":"P101","seller":"s1","cond":"OEM","qty":1}]}
+    assert call("products&q=P101")["total"] == 0
+    call("products/P101", expected=404)
+    call("cart/validate","POST",cart,expected=409)
+    decision = {"id":offer_id,"previous":"pending","status":"approved"}
+    call("admin/catalogue-review","POST",decision,buyer,403)
+    call("admin/catalogue-review","POST",decision,reviewer)
+    call("admin/catalogue-review","POST",decision,reviewer,409)
+    call("products/P101", expected=404)
+    call("admin/sellers/s1","PUT",{"verified":1},owner)
+    assert call("products/P101")["product"]["offers"][0]["price"] == 149
+    assert len(call("shop/s1")["offers"]) == 1
+    call("cart/validate","POST",cart)
+    pause = {"id":offer_id,"previous":"approved","status":"paused"}
+    call("admin/catalogue-review","POST",pause,reviewer,422)
+    call("admin/catalogue-review","POST",dict(pause,reason="Check fitment"),reviewer)
+    assert call("shop/s1")["offers"] == []
+    call("cart/validate","POST",cart,expected=409)
+    assert not any(p["id"]=="P101" for p in call("bootstrap")["catalog"]["parts"])
+    csv = "part_id,cond,price,stock,eta,preorder,low_th\nP102,OEM,150,3,3,0,2"
+    assert call("dealer/bulk_upload","POST",{"csv":csv},dealer)["created"] == 1
+    assert call("admin/catalogue-review",token=reviewer)["offers"][0]["part_id"] == "P102"
+    print("Dealer verification, offer review, visibility and basket checks passed")
     employee = {"name": "Dispatch", "role": "dispatch", "email": "dispatch@test.invalid", "password": "fixture-password-123"}
     uid = call("admin/employees", "POST", employee, owner)["id"]
     dispatch = login("dispatch")
@@ -78,6 +105,11 @@ def browser_check(host):
         form.locator("[name=role]").select_option("dispatch")
         form.locator("button").click()
         page.get_by_role("cell", name="warehouse@test.invalid").wait_for()
+        page.locator("[data-r=catalogue_review]").click()
+        page.locator("[data-review=approved]").click()
+        page.locator("#reviewStatus").select_option("approved")
+        page.get_by_text("Brake part P102",exact=True).wait_for()
+        assert page.request.get("http://"+host+"/api/products/P102").json()["product"]["offers"][0]["price"] == 150
         page.locator("[data-r=returns]").click()
         page.locator("#returnStatus").wait_for()
         page.locator("#btnLogout").click()
@@ -124,14 +156,34 @@ return false;
         with sqlite3.connect(dbfile) as db:
             db.executescript((ROOT / "private/schema.sqlite.sql").read_text())
             db.executescript((ROOT / "private/upgrade-v5.sql").read_text())
-            for name, role in [("owner", "admin"), ("buyer", "customer")]:
+            for name, role in [("owner", "admin"), ("buyer", "customer"), ("catalogue","catalogue")]:
                 db.execute("INSERT INTO users (name,email,role,password_hash) VALUES (?,?,?,?)",
                            (name, name + "@test.invalid", role, hashed))
+            db.execute("INSERT INTO sellers(id,name,email,password_hash) VALUES ('s1','Dealer One','seller@test.invalid',?)",(hashed,))
+            for pid in ["P101","P102"]:
+                db.execute("INSERT INTO parts(id,name,oem) VALUES (?,?,?)",(pid,"Brake part "+pid,pid))
             for oid, status in [(1, "paid"), (2, "pending"), (3, "paid")]:
                 db.execute("INSERT INTO orders (id,order_no,user_id,payment_method,payment_status) VALUES (?,?,2,'razorpay',?)",
                            (oid, "FD-0" + str(oid), status))
                 for seller in ["s1", "s2"]:
                     db.execute("INSERT INTO order_items(order_id,seller_id,price) VALUES (?,?,100)", (oid, seller))
+        if os.getenv("ADMIN_TEST_MYSQL") == "1":
+            import pymysql
+            mysql = pymysql.connect(host="127.0.0.1", user="root", password="fixture", database="fixit_test")
+            try:
+                with sqlite3.connect(dbfile) as source, mysql.cursor() as dest:
+                    for table in ["users","sellers","parts","orders","order_items"]:
+                        rows = source.execute("SELECT * FROM " + table)
+                        columns = [column[0] for column in rows.description]
+                        names = ",".join("`" + col + "`" for col in columns)
+                        placeholders = ",".join(["%s"] * len(columns))
+                        dest.executemany(f"INSERT INTO {table} ({names}) VALUES ({placeholders})", rows.fetchall())
+                mysql.commit()
+            finally:
+                mysql.close()
+            config.write_text("<?php $c=require __DIR__.'/defaults.php'; "
+                              "$c['db']=array_merge($c['db'],['driver'=>'mysql','host'=>'127.0.0.1',"
+                              "'user'=>'root','pass'=>'fixture','name'=>'fixit_test']); return $c;")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
