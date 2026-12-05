@@ -215,7 +215,8 @@ function api_admin_coupon_save(): void {
              isset($in['cap']) && $in['cap'] !== '' ? (float)$in['cap'] : null,
              (float)($in['min_order'] ?? 0),
              (string)($in['label_en'] ?? ''), (string)($in['label_hi'] ?? ''), (string)($in['label_mr'] ?? ''),
-             $in['valid_from'] ?: null, $in['valid_to'] ?: null,
+             ($in['valid_from'] ?? '') !== '' ? (string)$in['valid_from'] : null,
+             ($in['valid_to'] ?? '') !== '' ? (string)$in['valid_to'] : null,
              isset($in['usage_limit']) && $in['usage_limit'] !== '' ? (int)$in['usage_limit'] : null,
              (int)($in['is_active'] ?? 1)];
     $st = $pdo->prepare('SELECT code FROM coupons WHERE code = ?'); $st->execute([$code]);

@@ -586,6 +586,8 @@
   .vsel-foot { flex-direction: column; }
   .vsel-vin { text-align: center; }
   .demo-ribbon .rib-ref { display: none; }
+  .demo-ribbon { padding: 6px 12px; font-size: 11.5px; }
+  .demo-ribbon > span:first-of-type { white-space: normal; text-overflow: clip; line-height: 1.35; }
   .toast-wrap { bottom: 76px; }
   .cmp-tray { bottom: 76px; }
 }
@@ -606,7 +608,7 @@ html[lang="hi"] .hero-stats b, html[lang="mr"] .hero-stats b { letter-spacing: 0
 .cbx-btn .ic { color: var(--tx-3); transition: transform .2s; flex: none; }
 .cbx-btn[aria-expanded="true"] .ic { transform: rotate(180deg); }
 .cbx-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cbx-ph { color: var(--tx-3); font-weight: 500; }
+.cbx-ph { color: var(--tx-2); font-weight: 600; }
 .cbx-btn.has-val .cbx-val { color: var(--acc-d); }
 .cbx-off .cbx-btn { opacity: .45; cursor: not-allowed; }
 .cbx-pop { position: absolute; top: calc(100% + 6px); left: 0; width: min(300px, 86vw); z-index: 90;

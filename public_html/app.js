@@ -13,10 +13,10 @@ function invoiceHTML(o) {
   return `<html><head><meta charset="utf-8"><title>Invoice ${o.id}</title>
   <style>body{font-family:Inter,Arial,sans-serif;padding:32px;color:#111}h1{color:#0A1220}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #ddd;padding:8px;text-align:left;font-size:13px}th{background:#f4f6fb}.tot{font-size:18px;font-weight:700;margin-top:12px}.note{color:#666;font-size:12px;margin-top:18px}</style></head><body>
   <h1>Fixit Drive — Tax Invoice (demo)</h1>
-  <p>Invoice ${o.id} · ${o.date} · Payment: ${{upi:"UPI",card:"Card",nb:"Net banking"}[o.pay]||o.pay} ✓<br>Buyer: ${o.addr ? esc(o.addr.name) + " · " + esc(o.addr.city) + " " + esc(o.addr.pin) : "Guest"}${o.veh ? "<br>Vehicle reference (Q396): " + esc(o.veh) : ""}</p>
+  <p>Invoice ${o.id} · ${o.date} · Payment: ${{upi:"UPI",card:"Card",nb:"Net banking"}[o.pay]||o.pay} ✓<br>Buyer: ${o.addr ? esc(o.addr.name) + " · " + esc(o.addr.city) + " " + esc(o.addr.pin) : "Guest"}${o.veh ? "<br>Vehicle reference: " + esc(o.veh) : ""}</p>
   <table><tr><th>Item</th><th>Qty</th><th>Rate (incl. GST)</th><th>Amount</th><th>Seller</th></tr>${rows}</table>
-  <p class="tot">Total: ₹${o.total.toLocaleString("en-IN")} <small style="font-weight:400">(inclusive of all taxes — Q293)</small></p>
-  <p class="note">Pure marketplace (Q002) — sellers own stock (Q051). Settlement released after return window (Q256). Payment receipt issued instantly (Q252). Demo document — not a legal invoice.</p></body></html>`;
+  <p class="tot">Total: ₹${o.total.toLocaleString("en-IN")} <small style="font-weight:400">(inclusive of all taxes)</small></p>
+  <p class="note">Pure marketplace — sellers own stock. Settlement released after return window. Payment receipt issued instantly. Demo document — not a legal invoice.</p></body></html>`;
 }
 let CHAT_GREETED = false;
 function chatMsg(who, msg) {
@@ -29,11 +29,11 @@ function chatMsg(who, msg) {
 }
 function botReply(q) {
   q = (q || "").toLowerCase();
-  if (q.includes("track")) return `Your latest order ${S.orders[0] ? S.orders[0].id : "FDX-20871"} is "${t(["st1","st2","st3","st4","st5"][orderStage(S.orders[0] || {status:1}) - 1])}". Live tracking also comes on WhatsApp (Q270).`;
-  if (q.includes("fit")) return "Share your car (brand → model → year → fuel) or VIN, and I'll filter parts that fit. Wrong fitment advice? The seller pays return shipping (Q175).";
-  if (q.includes("coupon")) return "Active marketplace coupons: WELCOME10, DRIVE200, FREESHIP. Bulk/heavy parts are excluded from free delivery (Q408).";
-  if (q.includes("human") || q.includes("call")) return "A support engineer will call you within 2 hours (SUP-102). Business hours: Mon–Sat, 10:00–19:00 IST (Q306).";
-  if (q.includes("return")) return "Returns depend on condition: genuine OEM/OES have no returns once dispatched (RET-101); Grade A/B/C have 30/15/7-day windows (Q280-282).";
+  if (q.includes("track")) return `Your latest order ${S.orders[0] ? S.orders[0].id : "FDX-20871"} is "${t(["st1","st2","st3","st4","st5"][orderStage(S.orders[0] || {status:1}) - 1])}". Live tracking also comes on WhatsApp.`;
+  if (q.includes("fit")) return "Share your car (brand → model → year → fuel) or VIN, and I'll filter parts that fit. Wrong fitment advice? The seller pays return shipping.";
+  if (q.includes("coupon")) return "Active marketplace coupons: WELCOME10, DRIVE200, FREESHIP. Bulk/heavy parts are excluded from free delivery.";
+  if (q.includes("human") || q.includes("call")) return "A support engineer will call you within 2 hours (SUP-102). Business hours: Mon–Sat, 10:00–19:00 IST.";
+  if (q.includes("return")) return "Returns depend on condition: genuine OEM/OES have no returns once dispatched (RET-101); Grade A/B/C have 30/15/7-day windows.";
   return "Got it — our fitment team will help. First response within 2 hours (SUP-102). Meanwhile, try the vehicle selector or ask me to track an order.";
 }
 
@@ -303,7 +303,7 @@ const ACT = {
     modal(`<h3>${t("ret_req")}</h3>
       <p class="pcard-note">${t("pol_intro_ret")}</p>
       <label class="co-lab"><span>${t("pol_lbl_proof")}</span><select id="retReason"><option>Damaged in transit</option><option>Wrong variant</option><option>Fitment data gap</option><option>Not as described</option></select></label>
-      <label class="co-lab"><span>${t("pol_photos")}</span><button class="btn btn-ghost btn-sm" data-action="toast" data-msg="📷 Photo attached (Q275)">📷 ${t("rfq_photo")}</button></label>
+      <label class="co-lab"><span>${t("pol_photos")}</span><button class="btn btn-ghost btn-sm" data-action="toast" data-msg="📷 Photo attached">📷 ${t("rfq_photo")}</button></label>
       <button class="btn btn-acc btn-block" data-action="return-send" data-id="${el.dataset.id}">${t("rfq_send")}</button>`, "modal-sm");
   },
   "return-send": el => { closeModal(); toast("📦 " + t("ret_req") + " — " + t("sp_sla")); },
@@ -324,7 +324,7 @@ const ACT = {
 
   /* seller */
   "seller-tab": el => { S.sellerTab = el.dataset.tab; save(); render(); },
-  "sl-accept": el => { toast("✓ " + t("accept_sl") + " — " + t("print_lbl") + " (Q264)"); el.closest(".accept-card").style.opacity = .45; },
+  "sl-accept": el => { toast("✓ " + t("accept_sl") + " — " + t("print_lbl") + ""); el.closest(".accept-card").style.opacity = .45; },
   "sl-restock": () => { toast("＋ " + t("sl_stock") + " — 24h " + t("loading")); },
   "sl-add": () => {
     modal(`<h3>＋ ${t("sl_add_listing")}</h3>
@@ -339,7 +339,7 @@ const ACT = {
     closeModal(); toast("✓ Automatic checks passed — instant listing (CTL-102)");
   },
   "stmt": () => {
-    downloadText("FixitDrive-Settlement-S212.html", `<html><head><meta charset="utf-8"><title>Settlement S-212</title></head><body style="font-family:Arial"><h2>Fixit Drive — Settlement statement S-212 (summary)</h2><p>Period: 12–18 Nov 2026 · Payout released after return window (Q256). Summary-only (Q257).</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Orders</th><th>Gross</th><th>Commission</th><th>Gateway fee</th><th>Net</th></tr><tr><td>14</td><td>₹1,84,600</td><td>−₹22,152</td><td>−₹864</td><td><b>₹1,61,584</b></td></tr></table><p style="color:#666;font-size:12px">Demo document — not a legal statement.</p></body></html>`);
+    downloadText("FixitDrive-Settlement-S212.html", `<html><head><meta charset="utf-8"><title>Settlement S-212</title></head><body style="font-family:Arial"><h2>Fixit Drive — Settlement statement S-212 (summary)</h2><p>Period: 12–18 Nov 2026 · Payout released after return window. Summary-only.</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Orders</th><th>Gross</th><th>Commission</th><th>Gateway fee</th><th>Net</th></tr><tr><td>14</td><td>₹1,84,600</td><td>−₹22,152</td><td>−₹864</td><td><b>₹1,61,584</b></td></tr></table><p style="color:#666;font-size:12px">Demo document — not a legal statement.</p></body></html>`);
     toast("📄 " + t("dl_pdf"));
   },
   "sub-pick": el => { S.sellerPlan = el.dataset.plan; save(); toast("💎 " + t("sub_cur") + ": " + el.dataset.plan.toUpperCase()); render(); },
@@ -501,7 +501,7 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("click", e => { if (!e.target.closest(".searchbar")) { const b = $("#searchSug"); if (b) b.hidden = true; } });
 
-/* capture failed fitment searches (Q415) */
+/* capture failed fitment searches */
 document.addEventListener("view:rendered", ev => {
   closeCbx();   /* drop any stray mobile sheet left over from the previous view */
   const r = ev.detail;

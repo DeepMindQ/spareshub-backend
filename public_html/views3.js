@@ -84,16 +84,16 @@ VIEWS.seller = function () {
       <h3>${t("sl_nav_ord")} — ${t("sl_kpi_accept")}</h3>
       <div class="ord-row2">
         <div class="accept-card"><div><b>FDX-20876</b><span>Front Brake Pad Set ×1 · ${fmt(1240)}</span><em>⏱ 18 ${t("hrs")} ${t("left") || "left"}</em></div>
-          <div class="ac-acts"><button class="btn btn-acc btn-sm" data-action="sl-accept">✓ ${t("accept_sl")}</button><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Support will reassign with your consent (Q059)">${t("sp_ticket")}</button></div></div>
+          <div class="ac-acts"><button class="btn btn-acc btn-sm" data-action="sl-accept">✓ ${t("accept_sl")}</button><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Support will reassign with your consent">${t("sp_ticket")}</button></div></div>
         <div class="accept-card"><div><b>FDX-20871</b><span>Engine Oil Filter ×1 + Motul 5W-30 ×1 · ${fmt(3235)}</span><em>⏱ 21 ${t("hrs")}</em></div>
-          <div class="ac-acts"><button class="btn btn-acc btn-sm" data-action="sl-accept">✓ ${t("accept_sl")}</button><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Label ready to print (Q264)">🖨 ${t("print_lbl")}</button></div></div>
+          <div class="ac-acts"><button class="btn btn-acc btn-sm" data-action="sl-accept">✓ ${t("accept_sl")}</button><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Label ready to print">🖨 ${t("print_lbl")}</button></div></div>
       </div>
-      <div class="px-head" style="margin-top:14px"><h3>${t("my_orders")}</h3><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Dispatch photos uploaded (Q070)">📷 ${t("dispatch_photo")}</button></div>
+      <div class="px-head" style="margin-top:14px"><h3>${t("my_orders")}</h3><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Dispatch photos uploaded">📷 ${t("dispatch_photo")}</button></div>
       <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>${t("order_no")}</th><th>${t("view_details")}</th><th>${t("qty")}</th><th>${t("total")}</th><th>${t("timeline")}</th><th></th></tr></thead><tbody>
         ${S.orders.slice(0, 4).map((o, oi) => o.items.filter(it => it.seller === "s3").map(it => { const p = partById(it.p); return `
           <tr><td>${o.id}</td><td>${esc(p.name.slice(0, 26))}</td><td>${it.q}</td><td>${fmt(it.price * it.q)}</td><td><span class="chip c-oes">${t(["st1", "st2", "st3", "st4", "st5"][orderStage(o) - 1])}</span></td>
-          <td><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Shipping label generated (Q264)">🖨</button></td></tr>`; }).join("")).join("")}
+          <td><button class="btn btn-ghost btn-xs" data-action="toast" data-msg="Shipping label generated">🖨</button></td></tr>`; }).join("")).join("")}
         </tbody></table></div>
     </div>` : ""}
 
@@ -103,7 +103,7 @@ VIEWS.seller = function () {
       <p class="pcard-note">🔒 ${t("settle_note")}</p>
       <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>Settlement</th><th>${t("order_no")}</th><th>Gross</th><th>Commission</th><th>Gateway</th><th>Net payout</th><th>Status</th></tr></thead><tbody>
-        ${[["S-212", "FDX-20761", 4890, 587, 23, 4280, "Paid"], ["S-209", "FDX-20740", 12400, 1488, 58, 10854, "Paid"], ["S-208", "FDX-20722", 8990, 1079, 42, 7869, "Hold — dispute (Q259)"], ["S-207", "FDX-20698", 2380, 286, 11, 2083, "Paid"]].map(r => `
+        ${[["S-212", "FDX-20761", 4890, 587, 23, 4280, "Paid"], ["S-209", "FDX-20740", 12400, 1488, 58, 10854, "Paid"], ["S-208", "FDX-20722", 8990, 1079, 42, 7869, "Hold — dispute"], ["S-207", "FDX-20698", 2380, 286, 11, 2083, "Paid"]].map(r => `
         <tr><td>${r[0]}</td><td>${r[1]}</td><td>${fmt(r[2])}</td><td>−${fmt(r[3])}</td><td>−${fmt(r[4])}</td><td><b>${fmt(r[5])}</b></td><td><span class="chip ${r[6] === "Paid" ? "c-oem" : "c-sal"}">${r[6]}</span></td></tr>`).join("")}
         </tbody></table></div>
     </div>` : ""}
@@ -130,16 +130,16 @@ VIEWS.seller = function () {
           <div><span>${t("ads_cpc")}</span><b>₹${S.ads.cpc}</b></div>
           <div><span>${t("ads_spend")}</span><b>${fmt(S.ads.cpc * 1284)}</b></div>
         </div>
-        <label class="ads-budget"><span>${t("ads_budget")}: <b>₹${S.ads.budget}</b>/day (Q300)</span>
+        <label class="ads-budget"><span>${t("ads_budget")}: <b>₹${S.ads.budget}</b>/day</span>
           <input type="range" min="100" max="3000" step="100" value="${S.ads.budget}" data-action="ads-budget"></label>
         <div class="bars">${DB.admin.revenue.slice(0, 7).map((d, i) => `<div class="bar-col"><i style="height:${30 + (i * 13) % 60}%"></i><span>W${i + 1}</span></div>`).join("")}</div>
-        <p class="pcard-note">📊 ${t("ads_clicks")} only — Q410</p>
+        <p class="pcard-note">📊 ${t("ads_clicks")} only</p>
       </div>
       <div class="pcard-x rv" style="--d:80ms"><h3>🥇 ${t("ad_sellers") || "Sponsored ranking rules"}</h3>
         <ul class="rule-list">
-          <li>✓ ${t("sponsored")} — ${t("sp_faq") ? "" : ""}clearly labelled (Q182/Q034)</li>
-          <li>✓ Sponsored never becomes default unless eligible &amp; disclosed (Q190)</li>
-          <li>✓ Balanced ranking weighs rating + return rate (Q384)</li>
+          <li>✓ ${t("sponsored")} — ${t("sp_faq") ? "" : ""}clearly labelled</li>
+          <li>✓ Sponsored never becomes default unless eligible &amp; disclosed</li>
+          <li>✓ Balanced ranking weighs rating + return rate</li>
           <li>✓ Cheapest offer default; buyer may override (CMP-101)</li>
         </ul>
       </div>
@@ -154,8 +154,8 @@ VIEWS.workspace = function () {
   const price = v => exGst ? v / 1.18 : v;
   return `<div class="wrap portal-page">
     <div class="pp-head rv">
-      <div><span class="sec-kick">Q339 · Q294 · Q253</span><h1>🔧 ${t("ws_title")}</h1>
-      <p class="pp-meta">Shree Sai Motors — GSTIN 27AAACX1234F1Z5 · ${t("ws_member")}: <b class="plan-badge">PRO GARAGE</b> · ${t("ws_repeat")}: <b>68%</b> (Q324)</p></div>
+      <div><span class="sec-kick">WHOLESALE · B2B PROGRAM</span><h1>🔧 ${t("ws_title")}</h1>
+      <p class="pp-meta">Shree Sai Motors — GSTIN 27AAACX1234F1Z5 · ${t("ws_member")}: <b class="plan-badge">PRO GARAGE</b> · ${t("ws_repeat")}: <b>68%</b></p></div>
       <div class="pp-acts"><button class="btn btn-acc btn-sm" data-action="toast" data-msg="${t("ws_priority")}">⚡ ${t("ws_priority")}</button></div>
     </div>
 
@@ -187,7 +187,7 @@ VIEWS.workspace = function () {
         <table class="mini-tbl"><thead><tr><th>${t("f_cat")}</th><th>${t("f_cond")}</th><th>${t("discount")}</th></tr></thead><tbody>
           ${[["Brakes", "OEM / OES", "−6%"], ["Filters", "OEM / OES", "−8%"], ["Electrical", "OES / REFA", "−5%"], ["Engine", "OES", "−4%"], ["Tyres", "OES", "−3%"]].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td class="txt-ok">${r[2]}</td></tr>`).join("")}
         </tbody></table>
-        <p class="pcard-note">💳 ${t("ws_credit")}: ${t("ws_used")} ${fmt(92000)} / ${fmt(150000)} — ${t("sp_sla")} · Q254/Q255</p>
+        <p class="pcard-note">💳 ${t("ws_credit")}: ${t("ws_used")} ${fmt(92000)} / ${fmt(150000)} — ${t("sp_sla")}</p>
         <h3 style="margin-top:16px">🔔 ${t("urgent_garage")}</h3>
         <p class="pcard-note">${t("h_support_d")}</p>
       </div>
@@ -201,9 +201,9 @@ VIEWS.admin = function () {
   const liveFails = S.fitFails.slice(-5);
   return `<div class="wrap portal-page">
     <div class="pp-head rv">
-      <div><span class="sec-kick">RPT-101 · Q317</span><h1>${t("ad_title")} — ${t("ad_daily")}</h1>
+      <div><span class="sec-kick">RPT-101</span><h1>${t("ad_title")} — ${t("ad_daily")}</h1>
       <p class="pp-meta">Fixit Drive · ${esc(DB.meta.cities.join(" · "))} · ${t("ad_role_note")}</p></div>
-      <div class="pp-acts"><button class="btn btn-ghost btn-sm" data-action="toast" data-msg="Daily summary shared to founder dashboard (Q326)">📤 ${t("ad_daily")}</button></div>
+      <div class="pp-acts"><button class="btn btn-ghost btn-sm" data-action="toast" data-msg="Daily summary shared to founder dashboard">📤 ${t("ad_daily")}</button></div>
     </div>
 
     <div class="kpi-grid rv">
@@ -211,7 +211,7 @@ VIEWS.admin = function () {
       <div class="kpi"><span>${t("ad_k_gmv")}</span><b>${(A.kpi.gmv / 1e5).toFixed(1)}L</b><em>↗ 9.4%</em></div>
       <div class="kpi"><span>${t("ad_k_sellers")}</span><b>+${A.kpi.newSellers}</b><em>2 ${t("ad_approve")}</em></div>
       <div class="kpi"><span>${t("ad_k_buyers")}</span><b>+${A.kpi.newBuyers}</b><em>↗ 14%</em></div>
-      <div class="kpi warn"><span>${t("ad_k_fitfail")}</span><b>${A.kpi.orders ? 37 + S.fitFails.length : 0}</b><em>Q415 · live +${S.fitFails.length}</em></div>
+      <div class="kpi warn"><span>${t("ad_k_fitfail")}</span><b>${A.kpi.orders ? 37 + S.fitFails.length : 0}</b><em>live +${S.fitFails.length}</em></div>
       <div class="kpi"><span>${t("ad_k_returns")}</span><b>14</b><em>2 ${t("ad_refund_q")}</em></div>
     </div>
 
@@ -240,7 +240,7 @@ VIEWS.admin = function () {
         ${A.pending.map(p2 => `<tr class="pend"><td><b>${esc(p2.n)}</b></td><td>${esc(p2.ty)}</td><td>${esc(p2.c)}</td><td>—</td><td>—</td><td>—</td><td><span class="chip c-oes">${p2.docs === "complete" ? "Docs ✓" : "Docs pending"}</span></td>
           <td><button class="btn btn-acc btn-xs" data-action="adm-approve" data-id="${esc(p2.n)}">${t("ad_approve")}</button></td></tr>`).join("")}
         </tbody></table></div>
-      <p class="pcard-note">⚖️ ${t("ad_appeal")} · Q313 (high-risk dual review) · Q019</p>
+      <p class="pcard-note">⚖️ ${t("ad_appeal")} · high-risk dual review</p>
     </div>
 
     <div class="portal-grid triple">
@@ -252,7 +252,7 @@ VIEWS.admin = function () {
         <div class="gap-list">
           ${[["FDX-20722 · ₹8,990 — Grade A claim", "ops.manager@fixitdrive"], ["FDX-20671 · ₹4,130 — damaged in transit", "ops.manager@fixitdrive"]].map(r => `<div class="gap-row"><span>${esc(r[0])}</span><button class="btn btn-acc btn-xs" data-action="adm-refund" data-id="${esc(r[0])}">${t("ad_approve")}</button></div>`).join("")}
         </div>
-        <p class="pcard-note">Q312: refunds above threshold — ${t("ad_role_note")} · dual approval for high-value (ADM-101 rec: ₹10,000)</p></div>
+        <p class="pcard-note">Refunds above threshold — ${t("ad_role_note")} · dual approval for high-value (ADM-101 rec: ₹10,000)</p></div>
       <div class="pcard-x rv" style="--d:140ms"><h3>🎧 ${t("ad_tickets")}</h3>
         <div class="gap-list">${A.tickets.map(x => `<div class="gap-row"><span><b>${x.id}</b> ${esc(x.s)}</span><span class="chip ${x.st === "open" ? "c-sal" : "c-oem"}">${x.st}</span></div>`).join("")}
         <p class="pcard-note">SLA: ${t("sp_sla")} · escalate after SLA, time + value (SUP-101)</p></div>
@@ -271,13 +271,13 @@ VIEWS.support = function () {
   return `<div class="wrap sup-page">
     <div class="sup-hero rv">
       <h1>${t("sp_title")}</h1><p>${t("sp_sub")}</p>
-      <div class="sup-badges"><span>🕘 ${t("sp_hours")}: ${t("sp_hours_v")}</span><span>⚡ ${t("sp_sla")}</span><span>🇮🇳 EN · हिंदी · मराठी (Q117)</span></div>
+      <div class="sup-badges"><span>🕘 ${t("sp_hours")}: ${t("sp_hours_v")}</span><span>⚡ ${t("sp_sla")}</span><span>🇮🇳 EN · हिंदी · मराठी</span></div>
     </div>
     <div class="sup-ch-grid">
       <a class="sup-ch rv" href="tel:+919822030002"><b>📞 ${t("sp_phone")}</b><span>+91 98220 30002</span><em>${t("sp_hours_v")}</em></a>
       <a class="sup-ch rv" style="--d:60ms" href="#/support"><b>💬 ${t("sp_wa")}</b><span>+91 98220 30002</span><em>${t("notif_note").slice(0, 40)}…</em></a>
       <a class="sup-ch rv" style="--d:120ms" href="mailto:support@fixitdrive.in"><b>✉️ ${t("sp_email")}</b><span>support@fixitdrive.in</span><em>${t("sp_sla")}</em></a>
-      <div class="sup-ch rv ticket-ch" style="--d:180ms"><b>🎫 ${t("sp_ticket")}</b><span>${t("tk_track") || "Track status (Q308)"}</span>
+      <div class="sup-ch rv ticket-ch" style="--d:180ms"><b>🎫 ${t("sp_ticket")}</b><span>${t("tk_track") || "Track status"}</span>
         <div class="tk-form">
           <input id="tkSubject" placeholder="${t("tk_subject")}">
           <input id="tkOrder" placeholder="${t("tk_order")}">
@@ -337,17 +337,17 @@ VIEWS.policy = function (r) {
     [t("pol_lbl_b"), t("pol_15d"), t("evid_invoice") + " · " + t("evid_serial"), t("pol_seller_pays")],
     [t("pol_lbl_c"), t("pol_7d"), t("evid_repair"), t("pol_seller_pays")],
   ] : kind === "warranty" ? [
-    [t("pol_lbl_genuine"), esc(DB.parts[0] && DB.parts[0].warranty), t("pol_lbl_proof") + ": " + t("pol_30d").includes("Q280") ? "Invoice" : "Invoice", "—"],
-    [t("pol_lbl_a"), t("pol_30d"), "Invoice · installation proof · test report · photos (Q285)", t("pol_seller_pays")],
+    [t("pol_lbl_genuine"), esc(DB.parts[0] && DB.parts[0].warranty), t("pol_lbl_proof") + ": Invoice", "—"],
+    [t("pol_lbl_a"), t("pol_30d"), "Invoice · installation proof · test report · photos", t("pol_seller_pays")],
     [t("pol_lbl_b"), t("pol_15d"), "Invoice · function test report", t("pol_seller_pays")],
     [t("pol_lbl_c"), t("pol_7d"), "Invoice · repair disclosure · fitment test", t("pol_seller_pays")],
   ] : [
-    [t("no_rc"), "Q332 / Q169", "—", "—"],
-    [t("pol_lbl_proof"), "Q333", t("sp_hours_v"), "—"],
-    ["Data deletion", "Q334", "Subject to legal retention exceptions", "—"],
-    ["Fitment staff access", "Q170", "Authorised fitment staff only", "—"],
+    [t("no_rc"), "RC never collected", "—"],
+    [t("pol_lbl_proof"), "Retention limits", t("sp_hours_v")],
+    ["Data deletion", "On request", "Subject to legal retention exceptions"],
+    ["Fitment staff access", "Role-based", "Authorised fitment staff only"],
   ];
-  const heads = kind === "privacy" ? [t("f_cat"), "Ref", "Scope", ""] : [t("pol_lbl_window"), t("pol_lbl_bearer"), t("pol_lbl_proof"), t("pol_lbl_proof")];
+  const heads = kind === "privacy" ? [t("f_cat"), "Policy", "Scope"] : [t("pol_lbl_window"), t("pol_lbl_bearer"), t("pol_lbl_proof"), t("pol_lbl_proof")];
   return `<div class="wrap policy-page">
     <div class="sup-hero rv"><span class="sec-kick">Fixit Drive · ${esc(DB.meta.entity)}</span><h1>${t(titles[kind] || titles.returns)}</h1></div>
     <p class="pol-intro rv">${t(intros[kind] || intros.returns)}</p>

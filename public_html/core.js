@@ -37,7 +37,15 @@ function t(k) {
 }
 function applyI18n() {
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
-  document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  /* mobile: the full header search placeholder overflows the narrow input —
+     use a short variant (search_ph_m) on small screens */
+  const mobPh = window.matchMedia && window.matchMedia("(max-width: 560px)").matches;
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => {
+    const k = el.dataset.i18nPh;
+    el.placeholder = (mobPh && k === "search_ph")
+      ? (DB.i18n[S.lang] && DB.i18n[S.lang].search_ph_m) || DB.i18n.en.search_ph_m || t(k)
+      : t(el.dataset.i18nPh);
+  });
   document.documentElement.lang = S.lang;
   document.querySelectorAll("#langSwitch button").forEach(b => b.classList.toggle("on", b.dataset.lang === S.lang));
 }

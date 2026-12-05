@@ -15,6 +15,9 @@ $GLOBALS['SH_CFG'] = $SH_CFG;
 
 /* ---------- errors -> JSON (API context only) ---------- */
 $SH_IS_CLI = PHP_SAPI === 'cli';
+/* web context: NEVER let warnings/notices corrupt a JSON response — they go to the
+   server error log (cPanel > Errors) instead of the output stream */
+if (!$SH_IS_CLI) { ini_set('display_errors', '0'); ini_set('log_errors', '1'); }
 set_exception_handler(function (Throwable $e) use ($SH_IS_CLI) {
     if ($SH_IS_CLI) { fwrite(STDERR, 'EXCEPTION: ' . $e->getMessage() . "\n" . $e->getTraceAsString() . "\n"); exit(1); }
     if (!headers_sent()) { http_response_code(500); header('Content-Type: application/json; charset=utf-8'); }

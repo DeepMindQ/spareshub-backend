@@ -46,7 +46,7 @@ VIEWS.cart = function () {
           <div class="sum-row"><span>${t("subtotal")}</span><b>${fmt(totals.sub)}</b></div>
           ${totals.disc ? `<div class="sum-row ok"><span>${t("discount")} (${S.coupon})</span><b>−${fmt(totals.disc)}</b></div>` : ""}
           <div class="sum-row"><span>${t("delivery_fee")}</span><b>${totals.fee === 0 ? t("free_word") : fmt(totals.fee)}${totals.bulky ? ` <small class="txt-warn">(${t("bulky_warn")})</small>` : ""}</b></div>
-          ${totals.remoteFee ? `<div class="sum-row"><span>${t("remote_fee")} (Q125)</span><b>${fmt(totals.remoteFee)}</b></div>` : ""}
+          ${totals.remoteFee ? `<div class="sum-row"><span>${t("remote_fee")}</span><b>${fmt(totals.remoteFee)}</b></div>` : ""}
           <div class="sum-row total"><span>${t("total")}</span><b>${fmt(totals.total)}</b></div>
           <em class="sum-gst">${t("gst_inc")}</em>
           <button class="btn btn-acc btn-block btn-lg" data-action="go-checkout">${t("proceed")} →</button>
@@ -105,9 +105,9 @@ VIEWS.checkout = function () {
             <label><span>${t("state_lbl")}</span><input id="adState" value="${esc(co.addr ? co.addr.state : "Maharashtra")}"></label>
             <label><span>${t("landmark_lbl")}</span><input id="adLandmark" value="${esc(co.addr ? co.addr.landmark : "")}"></label>
           </div>
-          <div id="pinMsg" class="pin-msg ${z && z.remote ? "warn" : "ok"}">${z ? (z.remote ? `⚠️ ${t("remote_fee")}: ${fmt(z.fee)} — ${t("delivery_est")} +1 ${t("days")} (Q125)` : `✓ ${esc(z.city)} — ${etaLabel(2)}`) : ""}</div>
+          <div id="pinMsg" class="pin-msg ${z && z.remote ? "warn" : "ok"}">${z ? (z.remote ? `⚠️ ${t("remote_fee")}: ${fmt(z.fee)} — ${t("delivery_est")} +1 ${t("days")}` : `✓ ${esc(z.city)} — ${etaLabel(2)}`) : ""}</div>
           <label class="co-check"><input type="checkbox" id="coWa" ${co.wa ? "checked" : ""}><span>${t("wa_note")}</span></label>
-          ${activeVeh() ? `<div class="co-veh">🚗 ${t("fits_your")} <b>${esc(vehLabel(activeVeh()))}</b> — <a href="#/garage">${t("change")}</a> <small>(Q172)</small></div>` : ""}
+          ${activeVeh() ? `<div class="co-veh">🚗 ${t("fits_your")} <b>${esc(vehLabel(activeVeh()))}</b> — <a href="#/garage">${t("change")}</a> <small></small></div>` : ""}
           <div class="co-nav">
             <button class="btn btn-ghost" data-action="co-back">${t("back")}</button>
             <button class="btn btn-acc" data-action="co-next">${t("next")}</button>
@@ -131,7 +131,7 @@ VIEWS.checkout = function () {
             <div class="pd-row2"><input placeholder="${t("exp_ph")}" maxlength="5" value="09/29"><input placeholder="CVV" maxlength="3" type="password" value="123"></div>
           </div>` : ""}
           ${co.pay === "nb" ? `<div class="pay-detail"><select>${["HDFC Bank", "ICICI Bank", "State Bank of India", "Axis Bank", "Kotak Mahindra Bank", "Bank of Maharashtra"].map(b => `<option>${b}</option>`).join("")}</select></div>` : ""}
-          <p class="pay-note">${t("secure_note")} · Razorpay Route / Cashfree split (Q064) · ${t("pay_receipt_note") || "Receipt issued instantly (Q252)"}</p>
+          <p class="pay-note">${t("secure_note")} · Razorpay Route / Cashfree split · ${t("pay_receipt_note") || "Receipt issued instantly"}</p>
           <div class="co-nav">
             <button class="btn btn-ghost" data-action="co-back">${t("back")}</button>
             <button class="btn btn-acc btn-lg" data-action="place-order">🔒 ${t("place_order")} · ${fmt(totals.total)}</button>
@@ -202,7 +202,7 @@ VIEWS.order = function (r) {
         <div class="tl-card rv" style="--d:60ms">
           <h4>${t("step2")}</h4>
           ${o.addr ? `<p class="ord-addr">${esc(o.addr.name)}<br>${esc(o.addr.addr)}<br>${esc(o.addr.city)} — ${esc(o.addr.pin)}<br>${esc(o.addr.state)}</p>` : `<p class="ord-addr">—</p>`}
-          ${o.veh ? `<p class="ord-veh">🚗 ${esc(o.veh)} <small>(Q396 — packing slip reference)</small></p>` : ""}
+          ${o.veh ? `<p class="ord-veh">🚗 ${esc(o.veh)} <small>(packing slip reference)</small></p>` : ""}
         </div>
         <div class="tl-card rv" style="--d:120ms">
           <h4>${t("pay_method")}</h4>
@@ -315,7 +315,7 @@ VIEWS.rfq = function () {
   return `<div class="wrap rfq-page">
     <div class="rfq-grid">
       <div class="rfq-l rv">
-        <span class="sec-kick">Q032 · Q180</span>
+        <span class="sec-kick">REQUEST ANY PART</span>
         <h1>${t("rfq_t")}</h1>
         <p>${t("rfq_d")}</p>
         <div class="rfq-illus"><img src="img/W3.jpg" alt="" loading="lazy"></div>

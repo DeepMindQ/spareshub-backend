@@ -208,9 +208,9 @@ VIEWS.home = function () {
         <a class="sec-link" href="#/search?cond=REFA">${t("view_all")}</a></div>
       <p class="refurb-sub rv">${t("h_refurb_sub")}</p>
       <div class="grade-grid">
-        <div class="grade-card gA rv" style="--d:0ms"><span class="gbadge">A</span><b>${t("h_gradea")}</b><p>${t("h_gradea_d")}</p><em>Q042 · GRD-103</em></div>
-        <div class="grade-card gB rv" style="--d:90ms"><span class="gbadge">B</span><b>${t("h_gradeb")}</b><p>${t("h_gradeb_d")}</p><em>Q043 · PRV-102</em></div>
-        <div class="grade-card gC rv" style="--d:180ms"><span class="gbadge">C</span><b>${t("h_gradec")}</b><p>${t("h_gradec_d")}</p><em>Q044 · Q210</em></div>
+        <div class="grade-card gA rv" style="--d:0ms"><span class="gbadge">A</span><b>${t("h_gradea")}</b><p>${t("h_gradea_d")}</p><em>GRD-103</em></div>
+        <div class="grade-card gB rv" style="--d:90ms"><span class="gbadge">B</span><b>${t("h_gradeb")}</b><p>${t("h_gradeb_d")}</p><em>PRV-102</em></div>
+        <div class="grade-card gC rv" style="--d:180ms"><span class="gbadge">C</span><b>${t("h_gradec")}</b><p>${t("h_gradec_d")}</p><em>RET-101</em></div>
       </div>
       <div class="pgrid">
         ${refurbs.map((p, i) => card(p, { i })).join("")}
@@ -551,7 +551,7 @@ function pdSpecs(p) {
 function pdFit(p, fit, veh) {
   const models = vehMatchesForFit(p.fits);
   return `<div class="pdt-pane" data-pane="fit">
-    ${veh ? (fit ? `<div class="fit-ok"><b>✓ ${t("fits_your")} ${esc(vehLabel(veh))}</b><span>Verified fitment · ${p.fits.includes("*") ? t("all_fit") : p.fits.length + " model(s)"} · Q173</span></div>`
+    ${veh ? (fit ? `<div class="fit-ok"><b>✓ ${t("fits_your")} ${esc(vehLabel(veh))}</b><span>Verified fitment · ${p.fits.includes("*") ? t("all_fit") : p.fits.length + " model(s)"}</span></div>`
         : `<div class="fit-no"><b>✕ ${esc(vehLabel(veh))} — ${t("not_fit")}</b><span>${t("block_fit")}</span></div>`)
       : `<div class="fit-ask"><p>${t("h_how1_d")}</p>${vehSelector("pdSel")}</div>`}
     ${models ? `<div class="fit-models"><span>${t("h_shopbrand")}:</span>${models.map(m => `<em>${esc(m)}</em>`).join("")}${p.fits.length > 4 ? `<em>+${p.fits.length - 4}</em>` : ""}</div>` : `<div class="fit-models"><span>${t("all_fit")}</span></div>`}
@@ -564,7 +564,7 @@ function pdReviews(p, revs, bars) {
       <div class="rev-bars">${bars.map((v, i) => `<div class="rb-row"><span>${5 - i}★</span><div class="rb-bar"><i style="width:${v}%"></i></div><em>${v}%</em></div>`).join("")}</div>
     </div>
     <div class="rev-list">
-      ${revs.map(x => `<div class="rev"><div class="rev-h"><span class="t-ava sm">${esc(x.n.split(" ").map(w => w[0]).slice(0, 2).join(""))}</span><b>${esc(x.n)}</b>${stars(x.r, 1)}<em>${t("verified_only_note").includes("Q139") ? "Verified purchase" : "Verified purchase"}</em></div><p>${esc(x.t)}</p></div>`).join("")}
+      ${revs.map(x => `<div class="rev"><div class="rev-h"><span class="t-ava sm">${esc(x.n.split(" ").map(w => w[0]).slice(0, 2).join(""))}</span><b>${esc(x.n)}</b>${stars(x.r, 1)}<em>Verified purchase</em></div><p>${esc(x.t)}</p></div>`).join("")}
     </div>
     <div class="rev-form">
       <b>${t("write_review")}</b>
@@ -577,11 +577,11 @@ function pdReviews(p, revs, bars) {
 function pdEvidence(p, of) {
   if (!p.conds.some(c => c !== "OEM" && c !== "OES")) return "";
   const items = [
-    ["evid_360", "360° photos + seal number (Q220)"],
-    ["evid_bench", p.opts.evidence === "A" ? "Bench-test video (Q042)" : "Function test report (Q043)"],
+    ["evid_360", "360° photos + seal number"],
+    ["evid_bench", p.opts.evidence === "A" ? "Bench-test video" : "Function test report"],
     ["evid_serial", "Serial number photograph + registry check (PRV-102)"],
-    ["evid_replaced", "Replaced component list / repair disclosure (Q042/Q210)"],
-    ["evid_invoice", "Source / scrap invoice — provenance (Q216)"],
+    ["evid_replaced", "Replaced component list / repair disclosure"],
+    ["evid_invoice", "Source / scrap invoice — provenance"],
   ];
   return `<div class="pd-evidence rv" style="--d:180ms">
     <h3>🔒 ${t("evidence")}</h3>
