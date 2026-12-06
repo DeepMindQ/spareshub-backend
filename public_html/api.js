@@ -20,7 +20,7 @@
 
   const SH = {
     on: false, token: localStorage.getItem(LS_TOKEN) || "",
-    lastOtp: null, otpDebug: false, store: null,
+    lastOtp: null, otpDebug: false, store: null, pay: null,
   };
   window.SH_API = SH;
 
@@ -48,7 +48,7 @@
       if (!j.ok) return;
       const c = j.catalog;
       DB.cats = c.cats; DB.carDB = c.carDB; DB.sellers = c.sellers; DB.parts = c.parts; DB.coupons = c.coupons;
-      SH.on = true; SH.otpDebug = !!j.otp_debug; SH.store = j.store;
+      SH.on = true; SH.otpDebug = !!j.otp_debug; SH.store = j.store; SH.pay = j.pay || null;   /* v7: payment policy (cod / cod_when_down) */
       /* live mode: drop the demo ribbon + demo badge text */
       const rb = document.getElementById("demoRibbon");
       if (rb) rb.style.display = "none";
@@ -127,6 +127,32 @@
       const j = await call("/orders", { method: "POST", body: JSON.stringify(body) });
       if (!j.ok) {
         if (btn) { btn.disabled = false; btn.textContent = t("place_cod"); }
+        /* v7: gateway outage — re-place as COD only when the store policy allows
+           it (cod_allowed comes from the backend: cod_enabled AND pay_when_gateway_down) */
+        if (j.error === "payment_gateway_error") {
+          if (j.cod_allowed) {
+            toast("⚠ Payment service unavailable — placing your order as cash on delivery", "bad");
+            try {
+              const j2 = await call("/orders", { method: "POST", body: JSON.stringify(Object.assign({}, body, { pay: "cod" })) });
+              if (j2.ok) {
+                const o2 = j2.order;
+                S.orders.unshift({
+                  id: o2.id, date: o2.date, items: o2.items.map(it => ({ p: it.p, q: it.q, seller: it.seller, cond: it.cond, price: it.price })),
+                  status: o2.status || 1, total: o2.total, wa: !!S.co.wa, pay: "cod",
+                  addr: S.co.addr, veh: body.vehicle, otp: String(1000 + Math.floor(Math.random() * 8999)),
+                });
+                S.cart = []; S.coupon = null; S.co.step = 1; S.co.addrId = null; save();
+                go("#/order/" + o2.id + "?new=1");
+                toast("🎉 " + t("order_ok_t") + " — " + o2.id + " · COD");
+                render();
+                return;
+              }
+            } catch (e) { /* fall through to the generic error */ }
+          } else {
+            toast("⚠ Payment service unavailable — nothing was charged. Cash on delivery is not enabled for this store; please retry in a few minutes.", "bad");
+            return;
+          }
+        }
         const msg = { out_of_stock: "One of the items just went out of stock — please review your cart",
                       part_unavailable: "One of the items is no longer available",
                       payment_gateway_error: "⚠ Payment service unavailable — nothing was charged. Try again in a few minutes." }[j.error] || ("Order failed: " + (j.error || "unknown"));
@@ -181,7 +207,13 @@
       const s = document.createElement("script");
       s.src = "https://checkout.razorpay.com/v1/checkout.js";
       s.onload = () => payRazorpay(pay, order, onDone);
-      s.onerror = () => { toast("⚠ Payment could not load — order saved, pay on delivery", "bad"); onDone(); };
+      s.onerror = () => {
+        /* v7: gateway could not even be loaded — send the customer to the
+           unavailable screen (COD option there follows the store policy) */
+        toast("⚠ Payment service unavailable — your order is safe", "bad");
+        if (typeof go === "function") { go("#/pay/" + order.id + "?state=unavailable"); if (typeof render === "function") render(); }
+        else onDone();
+      };
       document.head.appendChild(s);
       return;
     }

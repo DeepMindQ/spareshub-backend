@@ -231,8 +231,15 @@ $biz = [
 ];
 $stB = $pdo->prepare('UPDATE sellers SET gstin = ?, pan = ?, phone = ?, addr = ?, bank_name = ?, bank_acct = ?, bank_ifsc = ?, upi_id = ?, shop_tag = ? WHERE id = ?');
 foreach ($biz as $sid => $b) $stB->execute([$b[0], $b[1], $b[2], $b[3], $b[4], $b[5], $b[6], $b[7], $b[8], $sid]);
-/* everyone else: minimal profile */
+/* everyone else: minimal profile — every seller gets a GSTIN so a tax invoice
+   can be raised for ANY dealer shipment (v7: per-dealer invoices) */
 $pdo->exec("UPDATE sellers SET phone = '9800000000', addr = COALESCE(addr, city) WHERE gstin IS NULL");
+$i = 0;
+foreach ($pdo->query("SELECT id, city FROM sellers WHERE gstin IS NULL ORDER BY id")->fetchAll() as $row) {
+    $gstin = '27AAZCS' . str_pad((string)(7700 + $i), 4, '0', STR_PAD_LEFT) . '1Z' . chr(ord('A') + ($i % 26));
+    $pdo->prepare('UPDATE sellers SET gstin = ? WHERE id = ?')->execute([$gstin, $row['id']]);
+    $i++;
+}
 /* vacation demo: one small seller pauses shop */
 $pdo->exec('UPDATE sellers SET vacation = 0');
 $pdo->exec("UPDATE sellers SET vacation = 1, shop_tag = shop_tag WHERE id = 's7'");
@@ -382,6 +389,7 @@ $retSpecHold = $retSpec = [
   ['rto',    'requested', 'Customer unavailable at address', 'Three delivery attempts failed, courier returning.'],
   ['return', 'approved',  'Changed mind', 'Found a cheaper local option.'],
   ['return', 'received',  'Damaged in transit', 'Box was crushed on one side.'],
+  ['return', 'refund_initiated', 'Damaged in transit', 'Dealer confirmed part received; refund ₹2,749 requested — finance to confirm against payment reference.'],
   ['return', 'refunded',  'Did not fit my variant', 'Refund processed to source account.'],
   ['return', 'rejected',  'Changed mind', 'Part was used/installed — not eligible per policy.'],
 ];

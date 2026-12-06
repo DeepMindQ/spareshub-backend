@@ -671,7 +671,11 @@ function api_dealer_returns(): void {
     ok_out(['returns' => $rows, 'open' => $open, 'open_value' => round($value_open, 2)]);
 }
 
-/* ---------- POST /api/dealer/return_action  {id, action: approve|reject|receive|refund|close, comment?} ---------- */
+/* ---------- POST /api/dealer/return_action  {id, action: approve|reject|receive|refund|close, comment?, refund?} ----------
+   v7: the dealer's 'refund' action CONFIRMS the part is back and REQUESTS the
+   refund — the case moves to 'refund_initiated'. Only FINANCE can complete a
+   refund (admin/return_action with a payment reference); the customer sees
+   "refunded" only after that backend confirmation. */
 function api_dealer_return_action(): void {
     require_method('POST');
     $d = require_dealer();
@@ -686,12 +690,13 @@ function api_dealer_return_action(): void {
     $comment = trim((string)($in['comment'] ?? ''));
 
     $allowed = [
-        'requested' => ['approve', 'reject'],
-        'approved'  => ['receive', 'reject'],
-        'received'  => ['refund', 'close'],
-        'refunded'  => [],
-        'rejected'  => [],
-        'closed'    => [],
+        'requested'        => ['approve', 'reject'],
+        'approved'         => ['receive', 'reject'],
+        'received'         => ['refund', 'close'],
+        'refund_initiated' => [],                        /* v7: in finance's hands now */
+        'refunded'         => [],
+        'rejected'         => [],
+        'closed'           => [],
     ];
     $cur = (string)$r['status'];
     if (!isset($allowed[$cur]) || !in_array($action, $allowed[$cur], true)) fail('invalid_transition', 409);
@@ -704,17 +709,20 @@ function api_dealer_return_action(): void {
     } elseif ($action === 'receive') {
         $pdo->prepare("UPDATE dealer_returns SET status = 'received', resolved_at = ? WHERE id = ?")->execute([$now, $r['id']]);
     } elseif ($action === 'refund') {
+        /* v7: dealer requests the refund — finance confirms it against a
+           payment reference before the customer ever sees 'refunded' */
         $refund = (float)($in['refund'] ?? $r['amount']);
-        $pdo->prepare("UPDATE dealer_returns SET status = 'refunded', refund = ?, resolved_at = ? WHERE id = ?")
-            ->execute([$refund, $now, $r['id']]);
+        $pdo->prepare("UPDATE dealer_returns SET status = 'refund_initiated', refund = ? WHERE id = ?")
+            ->execute([$refund, $r['id']]);
         $pdo->prepare("INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)")
-            ->execute([$r['order_id'], 'refund', 'seller ' . $d['id'] . ' refunded ₹' . number_format($refund, 0), $now]);
+            ->execute([$r['order_id'], 'refund', 'seller ' . $d['id'] . ' confirmed part received — refund ₹' . number_format($refund, 0) . ' requested, awaiting finance confirmation', $now]);
     } elseif ($action === 'close') {
         $pdo->prepare("UPDATE dealer_returns SET status = 'closed', resolved_at = ? WHERE id = ?")->execute([$now, $r['id']]);
     }
     /* v6: every dealer action lands in the shared case timeline */
     $labels = ['approve' => 'Approved by dealer — send the part back', 'reject' => 'Rejected by dealer',
-               'receive' => 'Part received by dealer', 'refund' => 'Refund processed by dealer',
+               'receive' => 'Part received by dealer',
+               'refund' => 'Refund requested by dealer — awaiting finance confirmation',
                'close' => 'Case closed by dealer'];
     try {
         $pdo->prepare('INSERT INTO return_events (return_id, actor_kind, actor, kind, body, created_at) VALUES (?,?,?,?,?,?)')
@@ -722,7 +730,7 @@ function api_dealer_return_action(): void {
                        $labels[$action] . ($comment ? ' — ' . $comment : ''), $now]);
     } catch (Throwable $e) { /* timeline must never block the action */ }
     dealer_log('dealer_return_' . $action, 'return', (string)$r['order_no'], (string)$r['part_name']);
-    ok_out(['id' => (int)$r['id'], 'status' => $action]);
+    ok_out(['id' => (int)$r['id'], 'status' => $action === 'refund' ? 'refund_initiated' : $action]);
 }
 
 /* ---------- GET /api/dealer/reviews?filter=pending|all ---------- */

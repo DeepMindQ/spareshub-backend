@@ -822,8 +822,11 @@ function returnActions(r) {
   } else if (r.status === "approved") {
     a.push(`<button class="btn blue sm" data-ret="${r.id}" data-act="receive">📥 ${esc(t("ret_receive"))}</button>`);
   } else if (r.status === "received") {
+    /* v7: dealer confirms the part is back and REQUESTS the refund — finance confirms it against a payment reference */
     a.push(`<button class="btn ok sm" data-ret="${r.id}" data-act="refund">₹ ${esc(t("ret_refund"))}</button>`);
     a.push(`<button class="btn ghost sm" data-ret="${r.id}" data-act="close">${esc(t("ret_close_btn"))}</button>`);
+  } else if (r.status === "refund_initiated") {
+    return `<span class="hint">${esc(t("st_refund_initiated"))}<br>${dShort(r.resolved_at || r.created_at)}</span>`;
   } else return `<span class="hint">${dShort(r.resolved_at || r.created_at)}</span>`;
   return a.join(" ");
 }
@@ -844,6 +847,7 @@ function retAction(r, act) {
   if (act === "refund") {
     modal(`<h3>${esc(t("ret_refund"))} · <span class="mono">${esc(r.order_no)}</span></h3>
       <label style="margin-top:10px"><span>${esc(t("ret_refund_amt"))}</span><input id="rfAmt" type="number" min="1" value="${r.amount}"></label>
+      <p class="hint" style="margin:10px 0 0">${esc(t("ret_refund_note"))}</p>
       <div style="display:flex;gap:8px;justify-content:flex-end">
         <button class="btn ghost" id="rfNo">${esc(t("close"))}</button>
         <button class="btn ok" id="rfYes">₹ ${esc(t("ret_refund"))}</button>

@@ -202,7 +202,7 @@ function order_to_api(array $o): array {
     $ev->execute([$o['id']]);
     $events = [];
     foreach ($ev->fetchAll() as $e) $events[] = ['status' => $e['status'], 'note' => $e['note'], 'at' => $e['created_at']];
-    $statusMap = ['placed' => 1, 'confirmed' => 2, 'packed' => 2, 'shipped' => 3, 'delivered' => 5, 'cancelled' => 0];
+    $statusMap = ['placed' => 1, 'confirmed' => 2, 'packed' => 2, 'shipped' => 3, 'delivered' => 5, 'partially_delivered' => 4, 'cancelled' => 0];
     return ['id' => $o['order_no'], 'oid' => (int)$o['id'],
             'date' => date('d M Y', strtotime($o['created_at'] . ' UTC')),
             'items' => $items, 'status' => $statusMap[$o['order_status']] ?? 1,

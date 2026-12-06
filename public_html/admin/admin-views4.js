@@ -485,7 +485,9 @@ arbitrateModal = async function (r) {   /* eslint-disable-line */
     requested: [["approve", "ok"], ["reject", "bad"]],
     approved: [["receive", "ok"], ["reject", "bad"]],
     received: [["refund", "ok"], ["close", "ghost"]],
+    refund_initiated: [["refund", "ok"], ["close", "ghost"]],   /* v7: finance completes a dealer-requested refund */
   }[r.status] || [];
+  const refundable = ["received", "refund_initiated"].includes(r.status);
   /* refund completes ONLY with finance permission */
   const filtered = acts.filter(([a]) => a !== "refund" || canFinance);
   modal(`
@@ -507,8 +509,9 @@ arbitrateModal = async function (r) {   /* eslint-disable-line */
     </div>
   </label>` : ""}
   <label><span>${esc(t("ret_note"))}</span><input id="arNote" placeholder="${esc(t("ret_note_ph"))}"></label>
-  ${r.status === "received" && canFinance ? `<label><span>${esc(t("ret_refund_amt"))}</span><input id="arRefund" type="number" min="0" step="0.01" value="${r.refund != null ? r.refund : r.amount}"></label>` : ""}
-  ${r.status === "received" && !canFinance ? `<div class="hint" style="margin:6px 0">🔒 ${esc(t("ret_need_finance"))}</div>` : ""}
+  ${refundable && canFinance ? `<label><span>${esc(t("ret_refund_amt"))}</span><input id="arRefund" type="number" min="0" step="0.01" value="${r.refund != null ? r.refund : r.amount}"></label>` : ""}
+  ${refundable && canFinance ? `<label><span>${esc(t("ret_refund_ref"))}</span><input id="arRef" placeholder="pay_XXXXXX / UTR" style="font-family:var(--mono)"></label>` : ""}
+  ${refundable && !canFinance ? `<div class="hint" style="margin:6px 0">🔒 ${esc(t("ret_need_finance"))}</div>` : ""}
   <div class="err" id="arErr"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
     <button class="btn ghost" id="arClose">${esc(t("close"))}</button>
@@ -526,7 +529,11 @@ arbitrateModal = async function (r) {   /* eslint-disable-line */
     };
     $$("[data-act]").forEach(b => b.addEventListener("click", async () => {
       const body = { id: r.id, action: b.dataset.act, note: $("#arNote").value.trim() };
-      if (b.dataset.act === "refund" && $("#arRefund")) body.refund = +$("#arRefund").value || r.amount;
+      if (b.dataset.act === "refund") {
+        if ($("#arRefund")) body.refund = +$("#arRefund").value || r.amount;
+        body.refund_ref = $("#arRef") ? $("#arRef").value.trim() : "";   /* v7: finance payment reference */
+        if (!body.refund_ref) { $("#arErr").textContent = t("ret_refund_ref_req"); return; }
+      }
       try {
         await api("/admin/return_action", { method: "POST", body: JSON.stringify(body) });
         toast(t("updated")); closeModal(); viewReturns();

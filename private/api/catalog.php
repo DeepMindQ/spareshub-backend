@@ -67,9 +67,17 @@ function api_bootstrap(): void {
                     'offers' => $offers, 'from' => $from ?? (float)$p['price'], 'nOffers' => count($offers)];
     }
 
+    /* v7: payment policy for the storefront — cod = COD enabled at checkout;
+       cod_when_down = COD offered when the gateway is unreachable */
+    $payPolicy = [
+        'cod' => setting('cod_enabled', '1') !== '0',
+        'cod_when_down' => setting('cod_enabled', '1') !== '0' && setting('pay_when_gateway_down', 'allow') === 'allow',
+        'sim' => setting('pay_sim', '1') !== '0',
+    ];
     ok_out(['catalog' => ['cats' => $cats, 'carDB' => $carDB, 'sellers' => $sellers,
                           'parts' => $parts, 'coupons' => $coupons],
-            'store' => $GLOBALS['SH_CFG']['store'], 'otp_debug' => (bool)$GLOBALS['SH_CFG']['otp_debug']]);
+            'store' => $GLOBALS['SH_CFG']['store'], 'otp_debug' => (bool)$GLOBALS['SH_CFG']['otp_debug'],
+            'pay' => $payPolicy]);
 }
 
 function coupon_active_now(array $c): bool {

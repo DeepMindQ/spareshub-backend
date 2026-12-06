@@ -318,6 +318,21 @@ $v6_sqlite = [
 foreach (($driver === 'mysql' ? $v6_mysql : $v6_sqlite) as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
 echo "[1f] v6 ensured (staff roles, per-dealer shipments, catalogue submissions, return events, customer vehicles)\n";
 
+/* ---- self-upgrade: v7 production hardening (idempotent, best effort) ----
+   refund_ref: finance payment reference on confirmed refunds (dealer can only request)
+   order_shipments.return_id: links a returned parcel to its return case */
+$up7_cols = $driver === 'mysql' ? [
+    'ALTER TABLE dealer_returns ADD COLUMN refund_ref VARCHAR(80) NULL',
+    'ALTER TABLE order_shipments ADD COLUMN return_id INT NULL',
+    "ALTER TABLE dealer_returns MODIFY COLUMN status VARCHAR(16) NOT NULL DEFAULT 'requested'",
+    "ALTER TABLE order_shipments MODIFY COLUMN status VARCHAR(16) NOT NULL DEFAULT 'awaiting'",
+] : [
+    'ALTER TABLE dealer_returns ADD COLUMN refund_ref TEXT',
+    'ALTER TABLE order_shipments ADD COLUMN return_id INTEGER',
+];
+foreach ($up7_cols as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
+echo "[1g] v7 ensured (finance refund references, shipment-return links, partially_delivered order status)\n";
+
 $seedFile = __DIR__ . '/seed.json';
 if (!is_file($seedFile)) { echo "ERROR: seed.json not found\n"; exit(1); }
 $seed = json_decode(file_get_contents($seedFile), true);

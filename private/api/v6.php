@@ -151,6 +151,7 @@ function api_my_returns(): void {
                   'seller' => $r['seller_id'], 'seller_name' => $r['seller_name'],
                   'reason' => $r['reason'], 'comment' => $r['comment'],
                   'status' => $r['status'], 'refund' => $r['refund'] !== null ? (float)$r['refund'] : null,
+                  'refund_ref' => isset($r['refund_ref']) ? $r['refund_ref'] : null,
                   'created_at' => $r['created_at'], 'resolved_at' => $r['resolved_at'],
                   'events' => $events];
     }
@@ -213,19 +214,28 @@ function api_invoice(string $orderNo): void {
       Real gateway flows live in orders.php (pay/verify + pay/webhook).
    ===================================================================== */
 
-/* ---------- POST /api/pay/simulate  {order_no, outcome: success|failure|cancel|pod} ---------- */
+/* ---------- POST /api/pay/simulate  {order_no, outcome: success|failure|cancel|unavailable|pod} ----------
+   v7: 'unavailable' models a gateway outage — the order stays pending and the
+   response carries cod_allowed, the store's configured COD policy for that
+   situation (cod_enabled AND pay_when_gateway_down=allow). 'pod' (manual
+   switch to cash on delivery) requires COD to be enabled for the store. */
 function api_pay_simulate(): void {
     require_method('POST');
     $u = require_user();
     $in = json_in();
     $orderNo = trim((string)($in['order_no'] ?? ''));
     $outcome = (string)($in['outcome'] ?? '');
-    if (!in_array($outcome, ['success', 'failure', 'cancel', 'pod'], true)) fail('bad_outcome', 422);
+    if (!in_array($outcome, ['success', 'failure', 'cancel', 'unavailable', 'pod'], true)) fail('bad_outcome', 422);
 
     $rzp = $GLOBALS['SH_CFG']['razorpay'] ?? [];
     $keysConfigured = !empty($rzp['key_id']) && !empty($rzp['key_secret']);
     $simAllowed = $keysConfigured ? (setting('pay_sim', '0') === '1') : (setting('pay_sim', '1') !== '0');
     if (!$simAllowed) fail('sim_disabled', 403);
+
+    $codEnabled = setting('cod_enabled', '1') !== '0';
+    $codFallback = setting('pay_when_gateway_down', 'allow');   /* v7 policy */
+    $codAllowed = $codEnabled && $codFallback === 'allow';
+    if ($outcome === 'pod' && !$codEnabled) fail('cod_disabled', 403, ['cod_allowed' => false]);
 
     $pdo = db();
     $st = $pdo->prepare('SELECT * FROM orders WHERE order_no = ? AND user_id = ?');
@@ -249,6 +259,11 @@ function api_pay_simulate(): void {
         $pdo->prepare("UPDATE orders SET payment_status = 'pending', updated_at = ? WHERE id = ?")->execute([$now, $o['id']]);
         $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
             ->execute([$o['id'], $o['order_status'], 'Payment window closed by customer — order kept as pending. Complete payment anytime.', $now]);
+    } elseif ($outcome === 'unavailable') {
+        /* gateway unreachable: nothing changes hands, the order stays pending */
+        $pdo->prepare("UPDATE orders SET payment_status = 'pending', updated_at = ? WHERE id = ?")->execute([$now, $o['id']]);
+        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
+            ->execute([$o['id'], $o['order_status'], 'Payment service unavailable — gateway could not be reached. Nothing was charged.', $now]);
     } else { /* pod — convert pending/failed online order to cash on delivery */
         $pdo->prepare("UPDATE orders SET payment_method = 'cod', payment_status = 'pending', order_status = 'confirmed', updated_at = ? WHERE id = ?")
             ->execute([$now, $o['id']]);
@@ -256,7 +271,7 @@ function api_pay_simulate(): void {
             ->execute([$o['id'], 'confirmed', 'Converted to cash on delivery at customer request', $now]);
     }
     $st = $pdo->prepare('SELECT * FROM orders WHERE id = ?'); $st->execute([$o['id']]);
-    ok_out(['outcome' => $outcome, 'order' => order_to_api($st->fetch())]);
+    ok_out(['outcome' => $outcome, 'cod_allowed' => $codAllowed, 'order' => order_to_api($st->fetch())]);
 }
 
 /* =====================================================================
@@ -418,22 +433,16 @@ function api_admin_shipment_save(): void {
     $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
         ->execute([$orderId, $newStatus === 'delivered' ? 'delivered' : ($newStatus === 'dispatched' ? 'shipped' : $o['order_status']), $evNote, $now]);
 
-    /* roll the ORDER status: all shipments delivered -> delivered; any dispatched -> shipped */
-    $openQ = $pdo->prepare("SELECT COUNT(*) FROM order_shipments WHERE order_id = ? AND status NOT IN ('delivered','cancelled','returned')");
-    $openQ->execute([$orderId]);
-    $allDone = (int)$openQ->fetchColumn() === 0;
-    $dispQ = $pdo->prepare("SELECT COUNT(*) FROM order_shipments WHERE order_id = ? AND status IN ('dispatched','in_transit','delivered')");
-    $dispQ->execute([$orderId]);
-    $anyDispatched = (int)$dispQ->fetchColumn() > 0;
+    /* roll the ORDER status from ALL per-dealer shipments (v7: a mixed outcome —
+       one dealer delivered, another cancelled/returned — is 'partially_delivered',
+       never 'delivered'), and keep the commission ledger in step: only dealers
+       whose parcel was delivered accrue, cancelled/returned dealers are reversed. */
+    try { commission_reconcile_order($orderId); } catch (Throwable $e) {}
     $newOrderStatus = null;
-    if ($allDone && $o['order_status'] !== 'delivered' && $o['order_status'] !== 'cancelled') $newOrderStatus = 'delivered';
-    elseif ($anyDispatched && in_array($o['order_status'], ['placed', 'confirmed', 'packed'], true)) $newOrderStatus = 'shipped';
-    if ($newOrderStatus) {
-        $pdo->prepare('UPDATE orders SET order_status = ?, updated_at = ? WHERE id = ?')->execute([$newOrderStatus, $now, $orderId]);
-        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
-            ->execute([$orderId, $newOrderStatus, 'Order marked ' . $newOrderStatus . ' (all dealer shipments)', $now]);
-        try { if ($newOrderStatus === 'delivered') commission_materialize($orderId); } catch (Throwable $e) {}
-    }
+    try { $newOrderStatus = recompute_order_status($orderId); } catch (Throwable $e) {}
+    $stO = $pdo->prepare('SELECT order_status FROM orders WHERE id = ?');
+    $stO->execute([$orderId]);
+    $orderStatus = $newOrderStatus ?? (string)$stO->fetchColumn();
     /* legacy mirror on the order row (first seller wins) for old clients */
     if ($tracking !== null && $tracking !== '' && $o['tracking_no'] === null) {
         $pdo->prepare('UPDATE orders SET courier = COALESCE(courier, ?), tracking_no = ?, updated_at = ? WHERE id = ?')
@@ -443,7 +452,7 @@ function api_admin_shipment_save(): void {
         'Platform dispatch updated your shipment' . ($tracking ? ' (AWB ' . $tracking . ')' : '') . '.', '#/orders');
     admin_log('shipment_update', 'shipment', (string)$o['order_no'], $evNote);
     $shQ->execute([$orderId, $sellerId]);
-    ok_out(['shipment' => $shQ->fetch(), 'order_status' => $newOrderStatus ?? $o['order_status']]);
+    ok_out(['shipment' => $shQ->fetch(), 'order_status' => $orderStatus]);
 }
 
 /* =====================================================================
@@ -605,6 +614,7 @@ function api_admin_return_case(string $id): void {
     if ($r['order_line']) { $r['order_line']['qty'] = (int)$r['order_line']['qty']; $r['order_line']['price'] = (float)$r['order_line']['price']; }
     $r['id'] = (int)$r['id']; $r['qty'] = (int)$r['qty']; $r['amount'] = (float)$r['amount'];
     $r['refund'] = $r['refund'] !== null ? (float)$r['refund'] : null;
+    $r['refund_ref'] = isset($r['refund_ref']) ? $r['refund_ref'] : null;   /* v7: finance payment reference */
     $r['events'] = $events;
     ok_out(['case' => $r]);
 }

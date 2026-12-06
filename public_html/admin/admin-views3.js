@@ -38,7 +38,7 @@ async function viewReturns() {
       <input id="rq" placeholder="${esc(t("search_ph"))}" value="${esc(RET_F.q)}" style="flex:1;min-width:180px">
       <select id="rstatus" style="width:auto">
         <option value="">${esc(t("all"))}</option>
-        ${["requested", "approved", "received", "refunded", "rejected", "closed"].map(s => `<option value="${s}" ${RET_F.status === s ? "selected" : ""}>${esc(t("ret_" + s))}</option>`).join("")}
+        ${["requested", "approved", "received", "refund_initiated", "refunded", "rejected", "closed"].map(s => `<option value="${s}" ${RET_F.status === s ? "selected" : ""}>${esc(t("ret_" + s))}</option>`).join("")}
       </select>
       <select id="rkind" style="width:auto">
         <option value="">${esc(t("all"))}</option>

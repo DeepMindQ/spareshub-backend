@@ -69,6 +69,9 @@ function api_order_create(): void {
     }
     $pay = in_array($in['pay'] ?? 'cod', ['cod', 'upi', 'card', 'nb'], true) ? ($in['pay'] ?? 'cod') : 'cod';
     if ($pay === 'cod' && setting('cod_enabled', '1') === '0') fail('cod_disabled', 409);
+    /* v7: policy consulted when the gateway cannot be reached — surfaced so the
+       storefront can offer (or refuse) a COD fallback without guessing */
+    $codAllowedOnOutage = setting('cod_enabled', '1') !== '0' && setting('pay_when_gateway_down', 'allow') === 'allow';
     $pin = preg_replace('/\D+/', '', (string)($addr['pin'] ?? ''));
 
     $name = trim((string)($addr['name'] ?? ''));
@@ -90,7 +93,7 @@ function api_order_create(): void {
     if ($online && !empty($rzpCfg['key_id']) && !empty($rzpCfg['key_secret'])) {
         $payMethod = 'razorpay';
         $rzpOrder = razorpay_create_order(round($r['total'] * 100), $u['email'] ?? null, $phone);
-        if (!$rzpOrder) fail('payment_gateway_error', 502);
+        if (!$rzpOrder) fail('payment_gateway_error', 502, ['cod_allowed' => $codAllowedOnOutage]);   /* v7: storefront may re-place as COD only when policy allows */
     } elseif ($online) {
         /* gateway not configured: v6 simulated gateway (so success/failure/cancel
            outcomes are demonstrable). Disable via setting pay_sim=0. */

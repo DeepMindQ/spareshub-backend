@@ -58,6 +58,7 @@ en: {
   settings_t: "Settings", settings_hint: "Fees apply to new checkouts immediately. Values from config.php are the defaults.",
   s_flat: "Shipping fee ₹ (below free-above)", s_free: "Free shipping above ₹", s_bulky: "Bulky item fee ₹",
   s_remote: "Non-metro fee ₹", s_cod: "Cash on delivery", enabled: "Enabled", disabled: "Disabled",
+  s_cod_down: "When the payment gateway is down", s_cod_down_allow: "Offer cash on delivery", s_cod_down_deny: "Retry only (no COD)",
   s_phone: "Support phone", s_email: "Support email", s_notice: "Store notice (shown to staff)",
   settings_saved: "Settings saved.",
   log_t: "Activity log", time: "Time", admin: "Admin", action: "Action", entity: "Entity", detail: "Detail",
@@ -65,7 +66,7 @@ en: {
   saved: "Saved", updated: "Updated", deleted: "Deleted", error_occurred: "Error: ",
   yes: "Yes", no: "No", all: "All", none: "—",
   st_placed: "Placed", st_confirmed: "Confirmed", st_packed: "Packed", st_shipped: "Shipped",
-  st_delivered: "Delivered", st_cancelled: "Cancelled",
+  st_delivered: "Delivered", st_partially_delivered: "Partially delivered", st_cancelled: "Cancelled",
   pay_pending: "Pending", pay_paid: "Paid", pay_failed: "Failed", pay_refunded: "Refunded",
   pm_cod: "COD", pm_razorpay: "Online",
   a_order_update: "Order updated", a_product_create: "Product created", a_product_update: "Product updated",
@@ -92,7 +93,7 @@ en: {
   todo_kyc: "KYC pending", todo_returns: "Returns open", todo_risk: "Risk flags", todo_flags: "Flagged content",
   top_sellers: "Top sellers (period)", vs_prev: "vs prev period",
   ret_t: "Returns & RTO", ret_open: "Open", ret_value: "Open value", ret_kind: "Type", ret_reason: "Reason",
-  ret_requested: "Requested", ret_approved: "Approved", ret_received: "Received", ret_refunded: "Refunded",
+  ret_requested: "Requested", ret_approved: "Approved", ret_received: "Received", ret_refund_initiated: "Refund requested", ret_refunded: "Refunded",
   ret_rejected: "Rejected", ret_closed: "Closed", ret_arbitrate: "Arbitrate", ret_note: "Admin note",
   ret_note_ph: "Note for the timeline and the dealer", ret_refund_amt: "Refund amount ₹",
   ret_approve: "Approve", ret_reject: "Reject", ret_receive: "Mark received", ret_refund: "Refund", ret_close: "Close",
@@ -206,6 +207,7 @@ hi: {
   settings_t: "सेटिंग्स", settings_hint: "शुल्क नए चेकआउट पर तुरंत लागू होते हैं। config.php के मान डिफ़ॉल्ट हैं।",
   s_flat: "शिपिंग शुल्क ₹ (फ्री-से-नीचे)", s_free: "इससे ऊपर फ्री शिपिंग ₹", s_bulky: "भारी सामान शुल्क ₹",
   s_remote: "नॉन-मेट्रो शुल्क ₹", s_cod: "कैश ऑन डिलीवरी", enabled: "चालू", disabled: "बंद",
+  s_cod_down: "पेमेंट गेटवे डाउन होने पर", s_cod_down_allow: "कैश ऑन डिलीवरी दें", s_cod_down_deny: "केवल पुनः प्रयास (COD नहीं)",
   s_phone: "सपोर्ट फ़ोन", s_email: "सपोर्ट ईमेल", s_notice: "स्टोर सूचना (स्टाफ के लिए)",
   settings_saved: "सेटिंग्स सहेजी गईं।",
   log_t: "गतिविधि लॉग", time: "समय", admin: "एडमिन", action: "कार्य", entity: "वस्तु", detail: "विवरण",
@@ -213,7 +215,7 @@ hi: {
   saved: "सहेजा गया", updated: "अपडेट हुआ", deleted: "हटाया गया", error_occurred: "त्रुटि: ",
   yes: "हाँ", no: "नहीं", all: "सभी", none: "—",
   st_placed: "प्लेस्ड", st_confirmed: "कन्फर्म्ड", st_packed: "पैक्ड", st_shipped: "शिप्ड",
-  st_delivered: "डिलीवर्ड", st_cancelled: "रद्द",
+  st_delivered: "डिलीवर्ड", st_partially_delivered: "आंशिक डिलीवर", st_cancelled: "रद्द",
   pay_pending: "लंबित", pay_paid: "भुगतान", pay_failed: "विफल", pay_refunded: "रिफंड",
   pm_cod: "COD", pm_razorpay: "ऑनलाइन",
   a_order_update: "ऑर्डर अपडेट", a_product_create: "उत्पाद बनाया", a_product_update: "उत्पाद अपडेट",
@@ -240,7 +242,7 @@ hi: {
   todo_kyc: "KYC लंबित", todo_returns: "रिटर्न खुले", todo_risk: "जोखिम फ़्लैग", todo_flags: "फ़्लैग सामग्री",
   top_sellers: "टॉप विक्रेता (अवधि)", vs_prev: "पिछली अवधि से",
   ret_t: "रिटर्न व RTO", ret_open: "खुले", ret_value: "खुला मूल्य", ret_kind: "प्रकार", ret_reason: "कारण",
-  ret_requested: "अनुरोधित", ret_approved: "स्वीकृत", ret_received: "प्राप्त", ret_refunded: "रिफंड हुआ",
+  ret_requested: "अनुरोधित", ret_approved: "स्वीकृत", ret_received: "प्राप्त", ret_refund_initiated: "रिफंड अनुरोधित", ret_refunded: "रिफंड हुआ",
   ret_rejected: "अस्वीकृत", ret_closed: "बंद", ret_arbitrate: "निर्णय", ret_note: "एडमिन टिप्पणी",
   ret_note_ph: "टाइमलाइन और विक्रेता के लिए टिप्पणी", ret_refund_amt: "रिफंड राशि ₹",
   ret_approve: "स्वीकृत करें", ret_reject: "अस्वीकारें", ret_receive: "प्राप्त चिह्नित", ret_refund: "रिफंड", ret_close: "बंद करें",
@@ -354,6 +356,7 @@ mr: {
   settings_t: "सेटिंग्ज", settings_hint: "शुल्क नवीन चेकआउटवर लगेच लागू होते. config.php मधील मूल्ये डीफॉल्ट आहेत.",
   s_flat: "शिपिंग शुल्क ₹ (मोफत-च्या-खाली)", s_free: "यापेक्षा जास्तील तर मोफत शिपिंग ₹", s_bulky: "जड वस्तू शुल्क ₹",
   s_remote: "नॉन-मेट्रो शुल्क ₹", s_cod: "कॅश ऑन डिलिव्हरी", enabled: "चालू", disabled: "बंद",
+  s_cod_down: "पेमेंट गेटवे डाउन असताना", s_cod_down_allow: "कॅश ऑन डिलिव्हरी द्या", s_cod_down_deny: "फक्त पुन्हा प्रयत्न (COD नाही)",
   s_phone: "सपोर्ट फोन", s_email: "सपोर्ट ईमेल", s_notice: "स्टोअर सूचना (कर्मचाऱ्यांसाठी)",
   settings_saved: "सेटिंग्ज जतन झाल्या.",
   log_t: "क्रियाकलाप लॉग", time: "वेळ", admin: "अ‍ॅडमिन", action: "कृती", entity: "वस्तू", detail: "तपशील",
@@ -361,7 +364,7 @@ mr: {
   saved: "जतन झाले", updated: "अपडेट झाले", deleted: "काढले", error_occurred: "त्रुटी: ",
   yes: "हो", no: "नाही", all: "सर्व", none: "—",
   st_placed: "प्लेस", st_confirmed: "कन्फर्म", st_packed: "पॅक", st_shipped: "शिप",
-  st_delivered: "डिलिव्हर", st_cancelled: "रद्द",
+  st_delivered: "डिलिव्हर", st_partially_delivered: "अंशतः डिलिव्हर", st_cancelled: "रद्द",
   pay_pending: "प्रलंबित", pay_paid: "पेमेंट", pay_failed: "अयशस्वी", pay_refunded: "परतावा",
   pm_cod: "COD", pm_razorpay: "ऑनलाइन",
   a_order_update: "ऑर्डर अपडेट", a_product_create: "उत्पादन तयार", a_product_update: "उत्पादन अपडेट",
@@ -388,7 +391,7 @@ mr: {
   todo_kyc: "KYC प्रलंबित", todo_returns: "रिटर्न खुले", todo_risk: "धोका फ्लॅग", todo_flags: "फ्लॅग सामग्री",
   top_sellers: "टॉप विक्रेते (कालावधी)", vs_prev: "आधीच्या कालावधीशी",
   ret_t: "रिटर्न व RTO", ret_open: "खुले", ret_value: "खुली रक्कम", ret_kind: "प्रकार", ret_reason: "कारण",
-  ret_requested: "विनंतीकृत", ret_approved: "मंजूर", ret_received: "प्राप्त", ret_refunded: "परतावा",
+  ret_requested: "विनंतीकृत", ret_approved: "मंजूर", ret_received: "प्राप्त", ret_refund_initiated: "रिफंड विनंतीकृत", ret_refunded: "परतावा",
   ret_rejected: "नाकारले", ret_closed: "बंद", ret_arbitrate: "निर्णय", ret_note: "अ‍ॅडमिन टिप्पणी",
   ret_note_ph: "टाइमलाइन आणि विक्रेत्यासाठी टिप्पणी", ret_refund_amt: "परतावा रक्कम ₹",
   ret_approve: "मंजूर करा", ret_reject: "नकारा", ret_receive: "प्राप्त चिन्हित", ret_refund: "परतावा", ret_close: "बंद करा",
@@ -462,7 +465,7 @@ const $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const inr = n => "₹" + Math.round(+n || 0).toLocaleString("en-IN");
 const inrK = n => n >= 100000 ? "₹" + (n / 100000).toFixed(n >= 1000000 ? 0 : 1) + "L" : n >= 1000 ? "₹" + (n / 1000).toFixed(1) + "k" : "₹" + Math.round(n);
-const STATUSES = ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"];
+const STATUSES = ["placed", "confirmed", "packed", "shipped", "delivered", "partially_delivered", "cancelled"];
 const PAY_STATUSES = ["pending", "paid", "failed", "refunded"];
 const CONDS = ["OES", "OEA", "OEM", "N"];
 const stT = s => t("st_" + s);
@@ -758,6 +761,7 @@ Object.assign(I18N.en, {
   cat_approve: "Approve & publish", cat_pause: "Pause listing", cat_restore: "Restore listing",
   cat_pause_reason: "Reason (dealer sees this)", cat_sub_approved: "Approved — the part is live in customer search",
   ret_case_t: "Case history", ret_msg: "Message to customer & dealer", ret_send: "Send message", ret_need_finance: "Requires Finance",
+  ret_refund_ref: "Payment reference (Razorpay id / UTR)", ret_refund_ref_req: "Payment reference is required to confirm a refund.",
   ord_ship_block: "Dealer shipment", ord_pay_actions: "Payment actions", ord_need_perm: "No permission",
 });
 Object.assign(I18N.hi, {
@@ -772,6 +776,7 @@ Object.assign(I18N.hi, {
   cat_approve: "स्वीकार कर प्रकाशित करें", cat_pause: "लिस्टिंग रोकें", cat_restore: "लिस्टिंग पुनर्स्थापित करें",
   cat_pause_reason: "कारण (डीलर देखेगा)", cat_sub_approved: "स्वीकृत — पार्ट ग्राहक खोज में लाइव है",
   ret_case_t: "केस इतिहास", ret_msg: "ग्राहक और डीलर को संदेश", ret_send: "संदेश भेजें", ret_need_finance: "फाइनेंस चाहिए",
+  ret_refund_ref: "पेमेंट संदर्भ (Razorpay id / UTR)", ret_refund_ref_req: "रिफंड की पुष्टि के लिए पेमेंट संदर्भ आवश्यक है।",
   ord_ship_block: "डीलर शिपमेंट", ord_pay_actions: "भुगतान कार्रवाईं", ord_need_perm: "अनुमति नहीं",
 });
 Object.assign(I18N.mr, {
@@ -786,5 +791,6 @@ Object.assign(I18N.mr, {
   cat_approve: "मंजूर करा आणि प्रकाशित करा", cat_pause: "लिस्टिंग थोडा", cat_restore: "लिस्टिंग पुनस्थापित करा",
   cat_pause_reason: "कारण (डीलरला दिसते)", cat_sub_approved: "मंजूर — पार्ट ग्राहक शोध मध्ये लाइव आहे",
   ret_case_t: "केस इतिहास", ret_msg: "ग्राहक आणि डीलरला संदेश", ret_send: "संदेश पाठवा", ret_need_finance: "फायनन्स लागीচ",
+  ret_refund_ref: "पेमेंट संदर्भ (Razorpay id / UTR)", ret_refund_ref_req: "रिफंडची पुष्टीसाठी पेमेंट संदर्भ आवश्यक आहे.",
   ord_ship_block: "डीलर शिपमेंट", ord_pay_actions: "पेमेंट कृती", ord_need_perm: "परवानगी नाही",
 });

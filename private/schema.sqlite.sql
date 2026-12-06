@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS dealer_returns (
   part_id TEXT, part_name TEXT, cond TEXT, qty INTEGER NOT NULL DEFAULT 1,
   amount REAL NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'return',
   reason TEXT, comment TEXT, status TEXT NOT NULL DEFAULT 'requested',
-  refund REAL, created_at TEXT, resolved_at TEXT);
+  refund REAL, refund_ref TEXT, created_at TEXT, resolved_at TEXT);
 CREATE INDEX IF NOT EXISTS idx_dr_seller ON dealer_returns(seller_id, status);
 CREATE TABLE IF NOT EXISTS part_reviews (
   id INTEGER PRIMARY KEY AUTOINCREMENT, part_id TEXT NOT NULL, seller_id TEXT NOT NULL,
@@ -186,7 +186,7 @@ CREATE TABLE IF NOT EXISTS order_shipments (
   status TEXT NOT NULL DEFAULT 'awaiting',
   courier TEXT, tracking_no TEXT,
   dispatched_at TEXT, delivered_at TEXT,
-  updated_by TEXT, note TEXT,
+  updated_by TEXT, note TEXT, return_id INTEGER,
   created_at TEXT, updated_at TEXT);
 CREATE INDEX IF NOT EXISTS idx_os_order ON order_shipments(order_id);
 CREATE INDEX IF NOT EXISTS idx_os_status ON order_shipments(status);

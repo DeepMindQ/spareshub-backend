@@ -25,7 +25,8 @@ const A_I18N = {
     ret_status: "Status", ret_refund: "Refund", ret_timeline: "Case history", ret_pick_item: "Select the item", ret_pick_dealer: "Supplying dealer",
     ret_reason_ph: "Tell us what went wrong", ret_comment: "Additional comments (optional)", ret_submit: "Submit return request",
     ret_requested: "Return requested", ret_approved: "Approved — send it back", ret_received: "Part received", ret_refunded: "Refund completed",
-    ret_rejected: "Rejected", ret_closed: "Closed", ret_refund_note: "Refund shows here only after the platform confirms it.",
+    ret_refund_init: "Refund requested — awaiting finance", ret_rejected: "Rejected", ret_closed: "Closed", ret_refund_note: "Refund shows here only after the platform confirms it.",
+    ord_partial: "Partially delivered", pay_unavail_sim: "Simulate gateway down", pay_pod_deny: "Cash on delivery is not available for this store right now.",
     ord_shipments: "Dealer shipments", ord_track: "Track", ord_invoice: "Invoice", ord_return: "Return", ord_awaiting: "Awaiting dispatch",
     ord_packed: "Packed", ord_dispatched: "Dispatched", ord_in_transit: "In transit", ord_delivered: "Delivered", ord_cancelled: "Cancelled",
     ord_no_tracking: "Tracking number will appear once dispatched", ord_invoice_d: "Tax invoice per dealer",
@@ -50,7 +51,8 @@ const A_I18N = {
     ret_status: "स्थिति", ret_refund: "रिफंड", ret_timeline: "केस इतिहास", ret_pick_item: "आइटम चुनें", ret_pick_dealer: "डीलर",
     ret_reason_ph: "बताएं क्या गड़बड़ हुई", ret_comment: "अतिरिक्त टिप्पणी (वैकल्पिक)", ret_submit: "रिटर्न अनुरोध भेजें",
     ret_requested: "रिटर्न मांगा गया", ret_approved: "स्वीकृत — वापस भेजें", ret_received: "पार्ट मिला", ret_refunded: "रिफंड पूरा",
-    ret_rejected: "अस्वीकृत", ret_closed: "बंद", ret_refund_note: "रिफंड यहां तभी दिखेगा जब प्लेटफॉर्म पुष्टि करे।",
+    ret_refund_init: "रिफंड का अनुरोध — वित्त की पुष्टि बाकी", ret_rejected: "अस्वीकृत", ret_closed: "बंद", ret_refund_note: "रिफंड यहां तभी दिखेगा जब प्लेटफॉर्म पुष्टि करे।",
+    ord_partial: "आंशिक डिलीवर", pay_unavail_sim: "गेटवे डाउन दिखाएं", pay_pod_deny: "इस स्टोर पर अभी कैश ऑन डिलीवरी उपलब्ध नहीं है।",
     ord_shipments: "डीलर शिपमेंट", ord_track: "ट्रैक", ord_invoice: "इनवॉइस", ord_return: "रिटर्न", ord_awaiting: "डिस्पैच बाकी",
     ord_packed: "पैक हो गया", ord_dispatched: "भेज दिया गया", ord_in_transit: "रास्ते में", ord_delivered: "डिलीवर हो गया", ord_cancelled: "रद्द",
     ord_no_tracking: "डिस्पैच के बाद ट्रैकिंग नंबर दिखेगा", ord_invoice_d: "प्रति डीलर टैक्स इनवॉइस",
@@ -75,7 +77,8 @@ const A_I18N = {
     ret_status: "स्थिती", ret_refund: "रिफंड", ret_timeline: "केस इतिहास", ret_pick_item: "आयटम निवडा", ret_pick_dealer: "डीलर",
     ret_reason_ph: "काय चुकले ते सांगा", ret_comment: "अधिक माहिती (ऐच्छिक)", ret_submit: "रिटर्न विनंती पाठवा",
     ret_requested: "रिटर्न मागितले", ret_approved: "मंजूर — परत पाठवा", ret_received: "पार्ट मिळाले", ret_refunded: "रिफंड पूर्ण",
-    ret_rejected: "नाकारले", ret_closed: "बंद", ret_refund_note: "प्लॅटफॉर्म निश्चित केल्यावरच रिफंड इथे दिसेल.",
+    ret_refund_init: "रिफंड विनंती — वित्ताची पुष्टी बाकी", ret_rejected: "नाकारले", ret_closed: "बंद", ret_refund_note: "प्लॅटफॉर्म निश्चित केल्यावरच रिफंड इथे दिसेल.",
+    ord_partial: "अंशतः डिलिव्हर", pay_unavail_sim: "गेटवे डाउन दाखवा", pay_pod_deny: "या स्टोरवर सध्या कॅश ऑन डिलिव्हरी उपलब्ध नाही.",
     ord_shipments: "डीलर शिपमेंट", ord_track: "ट्रॅक", ord_invoice: "इनव्हॉइस", ord_return: "रिटर्न", ord_awaiting: "डिस्पॅच बाकी",
     ord_packed: "पॅक झाले", ord_dispatched: "पाठवले", ord_in_transit: "वाटेत", ord_delivered: "डिलिव्हर झाले", ord_cancelled: "रद्द",
     ord_no_tracking: "डिस्पॅचनंतर ट्रॅकिंग क्रमांक दिसेल", ord_invoice_d: "प्रति डीलर टॅक्स इनव्हॉइस",
@@ -89,8 +92,11 @@ function at(k) {
 }
 const ALIVE = () => typeof SH_API !== "undefined" && window.SH_API && SH_API.on;
 const ASIGNED = () => ALIVE() && !!SH_API.token;
+/* v7: store policy — may the customer fall back to COD when the payment gateway
+   is unreachable? (pay.cod_when_down from /api/bootstrap; default allow) */
+const codWhenDown = () => !ALIVE() || !SH_API.pay || SH_API.pay.cod_when_down !== false;
 const SHIP_LBL = { awaiting: "ord_awaiting", packed: "ord_packed", dispatched: "ord_dispatched", in_transit: "ord_in_transit", delivered: "ord_delivered", cancelled: "ord_cancelled", returned: "ord_return" };
-const RET_LBL = { requested: "ret_requested", approved: "ret_approved", received: "ret_received", refunded: "ret_refunded", rejected: "ret_rejected", closed: "ret_closed" };
+const RET_LBL = { requested: "ret_requested", approved: "ret_approved", received: "ret_received", refund_initiated: "ret_refund_init", refunded: "ret_refunded", rejected: "ret_rejected", closed: "ret_closed" };
 const RET_CLR = { requested: "c-oes", approved: "c-oem", received: "c-oem", refunded: "c-oem", rejected: "c-refb", closed: "c-sal" };
 const shipPill = st => `<span class="chip ${st === "delivered" ? "c-oem" : st === "cancelled" || st === "returned" ? "c-refb" : "c-oes"}">${at(SHIP_LBL[st] || st)}</span>`;
 
@@ -380,8 +386,11 @@ VIEWS.pay = function (r) {
       `<button class="btn btn-acc btn-lg" data-action="pay-retry" data-id="${esc(r.id)}">${at("pay_retry")}</button>
        <a class="btn btn-ghost" href="#/order/${esc(r.id)}">${at("pay_view_order")}</a>`)}</div>`;
   if (state === "unavailable")
+    /* v7: the COD fallback on a gateway outage respects the store policy
+       (pay.cod_when_down from /api/bootstrap); when denied, retry is the only option */
     return `<div class="wrap pay-page">${card("⚠", "warn", at("pay_unavail_t"), at("pay_unavail_d"),
       `<button class="btn btn-acc btn-lg" data-action="pay-retry" data-id="${esc(r.id)}">${at("pay_retry")}</button>
+       ${codWhenDown() ? `<button class="btn btn-ghost" data-action="pay-pod" data-id="${esc(r.id)}">${at("pay_pod")}</button>` : `<span class="hint" style="align-self:center">${at("pay_pod_deny")}</span>`}
        <a class="btn btn-ghost" href="#/orders">${at("acc_orders")}</a>`)}</div>`;
   /* the simulated gateway screen */
   return `<div class="wrap pay-page">
@@ -397,6 +406,7 @@ VIEWS.pay = function (r) {
         <div class="ph-acts">
           <button class="btn btn-ghost" data-action="pay-sim" data-id="${esc(r.id)}" data-outcome="failure">${at("pay_fail_sim")}</button>
           <button class="btn btn-ghost" data-action="pay-sim" data-id="${esc(r.id)}" data-outcome="cancel">${at("pay_cancel")}</button>
+          <button class="btn btn-ghost" data-action="pay-sim" data-id="${esc(r.id)}" data-outcome="unavailable">${at("pay_unavail_sim")}</button>
         </div>
       </div>
     </div>
@@ -411,15 +421,16 @@ ACT["pay-sim"] = async function (el) {
     const o = S.orders.find(x => x.id === id);
     if (o && j.order) {
       o.status = j.order.status; o.payment_status = j.order.payment_status; o.pay = j.order.pay === "online" ? "upi" : (j.order.pay || o.pay);
+      if (j.order.status_label) o.status_label = j.order.status_label;
       save();
     }
-    go("#/pay/" + id + "?state=" + (outcome === "success" ? "success" : outcome === "failure" ? "failure" : "cancelled"));
+    go("#/pay/" + id + "?state=" + (outcome === "success" ? "success" : outcome === "failure" ? "failure" : outcome === "unavailable" ? "unavailable" : "cancelled"));
     if (outcome === "success") toast("🎉 " + at("pay_success_t"));
     render();
   } else {
     el.disabled = false;
     if (j.error === "already_paid") { go("#/pay/" + id + "?state=success"); render(); return; }
-    toast("✕ " + (j.error || ""), "bad");
+    toast("✕ " + (j.error === "cod_disabled" ? at("pay_pod_deny") : (j.error || "")), "bad");
   }
 };
 ACT["pay-retry"] = function (el) { go("#/pay/" + el.dataset.id); render(); };
@@ -446,7 +457,7 @@ VIEWS.order = function (r) {
   const stage = orderStage(o);
   const payLbl = { paid: t("verify") + " ✓", pending: "Pending", failed: at("pay_fail_t"), refunded: at("ret_refund") }[o.payment_status] || (o.payment_status || "");
   const confetti = stage >= 1 && r.params.new ? `<div class="confetti">${Array.from({ length: 26 }, (_, i) => `<i style="--x:${Math.random() * 100}%;--d:${i * 60}ms;--c:${["#FF6B1A", "#0E7CFF", "#12A150", "#F5B301", "#E23D28"][i % 5]}"></i>`).join("")}</div>` : "";
-  const canReturn = ["shipped", "delivered"].includes(o.status_label);
+  const canReturn = ["shipped", "delivered", "partially_delivered"].includes(o.status_label);
   return `<div class="wrap order-page">
     ${confetti}
     <div class="ord-hero rv">
@@ -534,7 +545,7 @@ VIEWS.orders = function () {
     <div class="ord-list">
     ${S.orders.map((o, i) => {
       const stage = orderStage(o);
-      const stageLbl = t(["st1", "st2", "st3", "st4", "st5"][Math.max(0, Math.min(4, stage - 1))]);
+      const stageLbl = o.status_label === "partially_delivered" ? at("ord_partial") : t(["st1", "st2", "st3", "st4", "st5"][Math.max(0, Math.min(4, stage - 1))]);
       const ships = (o.shipments || []).map(sh => `<span class="chip ${sh.status === "delivered" ? "c-oem" : "c-oes"}" title="${esc(sh.seller_name || "")}">${esc((sh.seller_name || sh.seller).slice(0, 14))}: ${at(SHIP_LBL[sh.status] || sh.status)}</span>`).join(" ");
       return `<a class="ord-row rv" href="#/order/${o.id}" style="--d:${i * 60}ms">
         <div class="or-l">

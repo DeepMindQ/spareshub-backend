@@ -48,7 +48,7 @@ Authentication: send `Authorization: Bearer <token>` (from OTP verify / login).
 | GET | `/admin/stats` | revenue, orders by status, low stock, top parts, recent orders. **v5**: `finance` (commission accrued/paid, seller dues, take rate, GMV), `governance` (KYC pending, open returns, risk flags, flagged content), `top_sellers` (30-day GMV leaderboard) |
 | GET | `/admin/series?days=` or `?from=&to=` | **v5**: custom date range, per-day `commission`, previous-period `cmp` totals, `top_sellers` |
 | GET | `/admin/orders?status=&q=` | order list |
-| PUT | `/admin/orders/{id}` | `{order_status}` or `{payment_status}` — cancel restores stock. **v5**: marking `delivered` materializes the commission ledger for that order; cancel reverses it |
+| PUT | `/admin/orders/{id}` | `{order_status}` or `{payment_status}` — cancel restores stock (finance-only). **v7**: order status is DERIVED from the per-dealer shipments — `delivered` only when every parcel is delivered, `partially_delivered` when some were cancelled/returned; an order-level `delivered` with open parcels is reverted (use the dispatch queue). Commission materializes per DELIVERED dealer only |
 | GET | `/admin/products?q=&cat=` | product list with stock/offer counts |
 | POST | `/admin/products` | create (`{id?, name, brand, cat, price, mrp, oem, descr, img, warranty, deal?, is_active, offer?{seller,cond,price,stock}}`) |
 | PUT | `/admin/products/{id}` | partial update (missing fields keep current values) |
@@ -62,7 +62,7 @@ Authentication: send `Authorization: Bearer <token>` (from OTP verify / login).
 | GET | `/admin/coupons` · POST `/admin/coupons` | list / create-or-update |
 | GET | `/admin/customers` | customers with order counts and spend |
 | GET | `/admin/returns?status=&kind=&seller=&q=` | **v5** all returns & RTO across sellers + open counts |
-| POST | `/admin/return_action` | **v5** arbitration `{id, action: approve\|reject\|receive\|refund\|close, refund?, note?}` — refund books a negative commission-ledger adjustment + order event + dealer notification |
+| POST | `/admin/return_action` | **v5** arbitration `{id, action: approve\|reject\|receive\|refund\|close, refund?, note?}` — **v7**: refund (finance-only) additionally requires `refund_ref` (Razorpay payment id / UTR); completing it marks the dealer's shipment `returned`, recomputes the order status, books the negative ledger adjustment and stores the reference on the case |
 | GET | `/admin/reviews?flagged=1&status=&seller=` | **v5** review moderation queue |
 | POST | `/admin/review_moderate` | **v5** `{id, action: hide\|restore\|flag\|unflag\|delete, reason?}` — hide/restore/delete recompute the part's public rating |
 | GET | `/admin/qa?flagged=1&pending=1` | **v5** question moderation queue |
@@ -78,7 +78,7 @@ Authentication: send `Authorization: Bearer <token>` (from OTP verify / login).
 | GET | `/admin/commission?month=&seller=&status=&kind=` | **v5** commission-ledger browser + summary + per-seller rollup |
 | POST | `/admin/commission_backfill` | **v5** materializes ledger rows for delivered orders that pre-date the ledger (idempotent) |
 | GET/POST | `/admin/announcements` | **v5** list / create `{title, body, audience: dealers\|customers\|all, expires_at?}` (dealer audiences are broadcast into the notification centre) / toggle `{id, active}` |
-| GET/PUT | `/admin/settings` | fees + **v5** marketplace economics (`commission_pct`, `gateway_fee_pct`, `cod_flag_above`, `velocity_orders`, `gouge_multiple`) |
+| GET/PUT | `/admin/settings` | fees + **v5** marketplace economics (`commission_pct`, `gateway_fee_pct`, `cod_flag_above`, `velocity_orders`, `gouge_multiple`) + **v7** `pay_when_gateway_down` (`allow`\|`deny`). Owner-only (`settings.manage`) |
 | GET | `/admin/export?type=` | orders / products / customers + **v5** `commission`, `payouts`, `returns` CSVs |
 
 ### v5 business rules (enforced server-side)
@@ -124,7 +124,7 @@ by `/dealer/*`.
 | GET | `/dealer/notifications` 🔑 | notification centre (list + unread count) |
 | POST | `/dealer/notifications_read` 🔑 | `{id?}` — mark one / all as read |
 | GET | `/dealer/returns?status=` 🔑 | returns & RTO queue + open / open_value summary |
-| POST | `/dealer/return_action` 🔑 | `{id, action: approve\|reject\|receive\|refund\|close, refund?, comment?}` (state machine enforced) |
+| POST | `/dealer/return_action` 🔑 | `{id, action: approve\|reject\|receive\|refund\|close, refund?, comment?}` (state machine enforced). **v7**: `refund` = dealer confirms the part is back and REQUESTS the refund → status `refund_initiated`; only finance can complete it against a payment reference |
 | GET | `/dealer/reviews?filter=pending` 🔑 | reviews on own listings (+avg, pending) |
 | POST | `/dealer/review_reply` 🔑 | `{id, reply}` |
 | GET | `/dealer/enquiries?filter=pending` 🔑 | fitment questions (+pending count) |
@@ -176,7 +176,7 @@ platform coupon.
 | DELETE | `/vehicles/{id}` 🔒 | — | garage after removal |
 | GET | `/my/returns` 🔒 | — | return cases with full event timeline |
 | GET | `/invoice/{order_no}` 🔒 | — | tax-invoice data — one invoice per dealer shipment (seller GSTIN, HSN lines, AWB) |
-| POST | `/pay/simulate` 🔒 | `{order_no, outcome: success\|failure\|cancel\|pod}` | simulated-gateway outcome: paid / failed / kept-pending / converted to COD. Active only while no Razorpay keys are configured (disable via setting `pay_sim=0`) |
+| POST | `/pay/simulate` 🔒 | `{order_no, outcome: success\|failure\|cancel\|unavailable\|pod}` | simulated-gateway outcome: paid / failed / kept-pending / gateway-unreachable / converted to COD. **v7**: the response carries `cod_allowed` (the store's `cod_enabled` + `pay_when_gateway_down` policy); `pod` is refused when COD is disabled. Active only while no Razorpay keys are configured (disable via setting `pay_sim=0`) |
 
 `POST /returns` (v4) now returns `{return_id}` and opens the case timeline with the customer's entry.
 
@@ -206,7 +206,7 @@ Refunds/payouts require finance; tracking entry requires dispatch; catalogue edi
 | GET | `/admin/return_case/{id}` | returns.view | full case file: order line + event timeline |
 | POST | `/admin/return_message` | returns.support | message visible to customer + dealer in the case timeline |
 
-`GET /admin/orders?q=` now also matches courier + AWB tracking numbers (order-level and per-dealer). `PUT /admin/orders/{id}` enforces the permission matrix (status/tracking → dispatch, payment_status → finance, cancel → finance/dispatch) and mirrors changes onto the per-dealer shipments. `POST /admin/return_action` refund requires **finance** (support can approve/reject/receive/close + message).
+`GET /admin/orders?q=` now also matches courier + AWB tracking numbers (order-level and per-dealer). `PUT /admin/orders/{id}` enforces the permission matrix (status/tracking → dispatch, payment_status → finance, **v7**: cancel → finance only) and mirrors changes onto the per-dealer shipments. `POST /admin/return_action` refund requires **finance** (support can approve/reject/receive/close + message). **v7 additions**: `GET /api/bootstrap` publishes `pay` policy (`cod`, `cod_when_down`, `sim`); owner-only surfaces (settings, sellers/KYC, coupons, announcements, moderation, risk, log) are enforced in the API via `settings.manage` / `governance.manage`; `dealer_returns` gains `refund_ref`; `my/returns` + `admin/return_case/{id}` expose it.
 
 ### Dealer v6 endpoints
 

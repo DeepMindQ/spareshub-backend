@@ -340,6 +340,45 @@ Demo staff accounts (created by `seed_demo.php`, change the passwords):
 `support@fixitdrive.local`, `finance@fixitdrive.local` — password
 `Staff@12345`. The owner remains `admin@fixitdrive.local`.
 
+## What's new in v7 (production hardening — cross-module rules)
+
+No new dashboards: v7 tightens the rules the existing screens run on.
+
+- **Database** — `dealer_returns.refund_ref` (finance payment reference),
+  `order_shipments.return_id` (parcel ↔ return-case link). `seed.php`
+  self-upgrades v2 → v7; manual SQL at `private/upgrade-v7.sql`. New order
+  status value `partially_delivered` (computed, never set by hand).
+- **Per-dealer order outcomes** — the order status is now DERIVED from the
+  per-dealer shipments: all delivered → `delivered`; some delivered, others
+  cancelled/returned → `partially_delivered`; nothing kept → `cancelled`. An
+  order-level "delivered" write no longer force-delivers parcels that never
+  shipped — close each shipment from the dispatch queue instead.
+- **Commission accuracy** — commission accrues per dealer only when THAT
+  dealer's parcel is delivered. A cancelled/returned dealer never accrues, and
+  a delivered-then-returned dealer's accrued row is reversed (paid rows get a
+  negative adjustment so payout history is never rewritten). Finance-confirmed
+  refunds book the negative payout adjustment automatically.
+- **Refunds are finance-only, with a payment reference** — a dealer's "refund"
+  action now means "part received, refund requested" (`refund_initiated`).
+  Only finance can complete it, and only against a payment reference
+  (Razorpay id / UTR), stored on the case and shown in the timeline. The
+  customer sees "Refunded" only after that confirmation.
+- **Tighter staff permissions (API-enforced, mirroring the UI)** — store
+  settings are owner-only (`settings.manage`); sellers, KYC, coupons,
+  announcements, moderation, risk and the audit log are owner-only
+  (`governance.manage`); cancelling orders needs finance (dispatch lost that
+  right); customer block/unblock belongs to support.
+- **Gateway-down COD policy** — new setting `pay_when_gateway_down`
+  (`allow` | `deny`, default `allow`) in Admin → Settings. When the payment
+  gateway cannot be reached, the storefront offers the COD fallback only when
+  the policy (and `cod_enabled`) allow it; `GET /api/bootstrap` publishes the
+  policy, and `pay/simulate` exposes `cod_allowed` per outcome.
+- **Verified** — automated production-readiness session (two-dealer order,
+  dispatch ships parcel A, parcel B returned, commission for A only, support
+  records, finance confirms against a reference, second-device customer view,
+  permission denials, gateway-down policy): 59/59; full regression: API 88/88,
+  139/139, 131/131; UI 54/54, 64/64, 63/63; storefront 12/12; smoke 15/15.
+
 ## Daily operations (Dealer portal v4)
 
 Sign in at `https://yourdomain.com/dealer/`. UI language: EN / हिंदी / मराठी.

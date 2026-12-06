@@ -264,8 +264,9 @@ CREATE TABLE IF NOT EXISTS dealer_returns (
   kind VARCHAR(8) NOT NULL DEFAULT 'return',          -- return | rto
   reason VARCHAR(255) NULL,
   comment TEXT NULL,
-  status VARCHAR(12) NOT NULL DEFAULT 'requested',    -- requested|approved|rejected|received|refunded|closed
+  status VARCHAR(16) NOT NULL DEFAULT 'requested',    -- requested|approved|rejected|received|refund_initiated|refunded|closed
   refund DOUBLE NULL,
+  refund_ref VARCHAR(80) NULL,                        -- v7: finance payment reference (set when finance confirms)
   created_at DATETIME NULL,
   resolved_at DATETIME NULL,
   KEY idx_dr_seller (seller_id, status),
@@ -433,6 +434,7 @@ CREATE TABLE IF NOT EXISTS order_shipments (
   delivered_at DATETIME NULL,
   updated_by VARCHAR(150) NULL,
   note VARCHAR(255) NULL,
+  return_id INT NULL,                                 -- v7: linked return case when returned
   created_at DATETIME NULL,
   updated_at DATETIME NULL,
   KEY idx_os_order (order_id),

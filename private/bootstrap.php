@@ -185,7 +185,10 @@ function require_admin(): array {
 /* ---------- v6: staff roles & permissions ----------
    staff_role: owner (or legacy NULL admin) = full access;
    catalogue = product/offer/submission review; dispatch = tracking & shipment ops;
-   support = returns queue & customer contact; finance = refunds, payouts, payment status. */
+   support = returns queue & customer contact; finance = refunds, payouts, payment status.
+   v7 owner-only perms (no staff role carries these — enforced in the API, not just the UI):
+   settings.manage = store economics & settings; governance.manage = sellers, KYC,
+   coupons, announcements, moderation, risk, audit log. */
 const SH_PERMS = [
     'owner'     => ['*'],
     'catalogue' => ['orders.view', 'catalogue.view', 'catalogue.edit', 'submissions.review'],
@@ -208,6 +211,49 @@ function require_perm(string $perm): array {
 }
 function touch_last_login(array $u): void {
     try { db()->prepare('UPDATE users SET last_login = ? WHERE id = ?')->execute([now_utc(), $u['id']]); } catch (Throwable $e) {}
+}
+
+/* ---------- v7: order status is DERIVED from the per-dealer shipments ----------
+   A multi-dealer order must never show "delivered" while one dealer's parcel
+   is still open — and a cancelled/returned parcel must not earn commission.
+   Rules (open = awaiting|packed|dispatched|in_transit):
+     - any open shipment            -> shipped if any parcel is moving, else unchanged
+     - all delivered                -> delivered
+     - all terminal, some delivered -> partially_delivered  (new status)
+     - all terminal, none delivered -> cancelled
+   Never touches orders already cancelled. Returns the new status or null. */
+function recompute_order_status(int $orderId): ?string {
+    $pdo = db();
+    $st = $pdo->prepare('SELECT order_status FROM orders WHERE id = ?');
+    $st->execute([$orderId]);
+    $o = $st->fetch();
+    if (!$o || $o['order_status'] === 'cancelled') return null;
+    $sh = $pdo->prepare('SELECT status FROM order_shipments WHERE order_id = ?');
+    $sh->execute([$orderId]);
+    $rows = $sh->fetchAll();
+    if (!$rows) return null;                       /* legacy order without shipment rows */
+    $total = count($rows);
+    $delivered = 0; $terminal = 0; $moving = 0;
+    foreach ($rows as $r) {
+        $s = (string)$r['status'];
+        if ($s === 'delivered') { $delivered++; $terminal++; }
+        elseif ($s === 'cancelled' || $s === 'returned') { $terminal++; }
+        elseif ($s === 'dispatched' || $s === 'in_transit') { $moving++; }
+    }
+    $new = null;
+    if ($terminal === $total) {
+        if ($delivered === $total) $new = 'delivered';
+        elseif ($delivered > 0) $new = 'partially_delivered';
+        else $new = 'cancelled';
+    } elseif ($moving > 0) {
+        $new = 'shipped';
+    }
+    if ($new === null || $new === $o['order_status']) return null;
+    $now = now_utc();
+    $pdo->prepare('UPDATE orders SET order_status = ?, updated_at = ? WHERE id = ?')->execute([$new, $now, $orderId]);
+    $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
+        ->execute([$orderId, $new, 'Order ' . str_replace('_', ' ', $new) . ' (per-dealer shipments: ' . $delivered . '/' . $total . ' delivered)', $now]);
+    return $new;
 }
 
 /* ---------- v6: per-dealer shipments ----------
@@ -260,6 +306,7 @@ function shipments_to_api(array $o, array $items): array {
         $out[] = ['seller' => (string)$s['seller_id'], 'seller_name' => $s['seller_name'],
                   'status' => (string)$s['status'], 'courier' => $s['courier'], 'tracking_no' => $s['tracking_no'],
                   'dispatched_at' => $s['dispatched_at'], 'delivered_at' => $s['delivered_at'],
+                  'return_id' => isset($s['return_id']) ? (int)$s['return_id'] : null,
                   'items' => $mine, 'amount' => round($amount, 2), 'pay_status' => $pay];
     }
     return $out;

@@ -375,6 +375,10 @@ async function viewSettings() {
       <option value="1" ${settings.cod_enabled !== "0" ? "selected" : ""}>${esc(t("enabled"))}</option>
       <option value="0" ${settings.cod_enabled === "0" ? "selected" : ""}>${esc(t("disabled"))}</option>
     </select></label>
+    <label><span>${esc(t("s_cod_down"))}</span><select id="seCodDown">   <!-- v7: COD fallback when the payment gateway is unreachable -->
+      <option value="allow" ${(settings.pay_when_gateway_down ?? "allow") !== "deny" ? "selected" : ""}>${esc(t("s_cod_down_allow"))}</option>
+      <option value="deny" ${settings.pay_when_gateway_down === "deny" ? "selected" : ""}>${esc(t("s_cod_down_deny"))}</option>
+    </select></label>
     <div class="grid2">
       <label><span>${esc(t("s_phone"))}</span><input id="sePhone" value="${esc(settings.support_phone || "")}"></label>
       <label><span>${esc(t("s_email"))}</span><input id="seEmail" value="${esc(settings.support_email || "")}"></label>
@@ -398,7 +402,8 @@ async function viewSettings() {
       await api("/admin/settings", { method: "PUT", body: JSON.stringify({
         shipping_flat: $("#seFlat").value, shipping_free_above: $("#seFree").value,
         bulky_fee: $("#seBulky").value, remote_fee: $("#seRemote").value,
-        cod_enabled: $("#seCod").value, support_phone: $("#sePhone").value,
+        cod_enabled: $("#seCod").value, pay_when_gateway_down: $("#seCodDown").value,
+        support_phone: $("#sePhone").value,
         support_email: $("#seEmail").value, store_notice: $("#seNotice").value,
         commission_pct: $("#seCommission").value, gateway_fee_pct: $("#seGateway").value,
         cod_flag_above: $("#seCodFlag").value, velocity_orders: $("#seVelocity").value,
