@@ -1,0 +1,32 @@
+== 0. obtain the previous release (v7 @ a6bd090290) ==
+  [PASS] v7 release cloned from GitHub @ a6bd090290
+== 1. seed the v7 database (previous release) ==
+  [PASS] v7 seed: catalog landed (exit code tolerated — known v7 MySQL seeder bug)
+  [PASS] v7 schema: NO v8 columns yet (commission_ledger.return_id absent)
+  [PASS] demo data seeded on the v7 schema (orders, staff, returns, ledger)
+  v7 state: {"orders":47,"users":20,"staff":5,"returns":8,"ledger_rows":42,"ledger_net":213361.2,"per_seller":[{"seller_id":"s10","s":9770.8},{"seller_id":"s11","s":9900},{"seller_id":"s12","s":24665.2},{"seller_id":"s13","s":3067.8},{"seller_id":"s14","s":42072},{"seller_id":"s2","s":28632.4},{"seller_id":"s3","s":42303.8},{"seller_id":"s4","s":28715},{"seller_id":"s5","s":17956.2},{"seller_id":"s6","s":5951.2},{"seller_id":"s8","s":326.8}],"payouts":2,"first_order":"FDX-261023-8615"}
+  [PASS] v7 state is non-trivial (orders + returns + ledger rows + staff)
+== 2. deploy the CURRENT package (v8) over the v7 data ==
+  [PASS] v8 seed.php self-upgrade runs clean on MySQL
+  [PASS] v8 columns added (commission_ledger.return_id + src_ledger_id)
+  [PASS] ORDERS survive the upgrade
+  [PASS] STAFF ACCOUNTS survive the upgrade
+  [PASS] RETURN CASES survive the upgrade
+  [PASS] DEALER LEDGER BALANCES survive the upgrade (per-seller, to the paisa)
+  [PASS] payout history survives
+  [PASS] first order number intact (FDX-261023-8615)
+== 3. smoke order on the upgraded build ==
+  [PASS] upgraded API server up
+  [PASS] existing admin login still works after the upgrade
+  [PASS] new order placed on the upgraded build
+  [PASS] payment captured
+  [PASS] dispatch works (v8 state machine accepts a proper dispatch)
+  [PASS] delivery works, ledger accrues for the new order
+  [PASS] upgrade data intact after new business on top (per-seller balances only grew by the new earning)
+== 4. backup, drop, restore (rollback evidence) ==
+  [PASS] mysqldump backup taken (229 KB)
+  [PASS] database dropped (disaster simulation)
+  [PASS] backup restored into a fresh database
+  [PASS] restored data identical (orders, staff, returns, dealer balances)
+
+RESULT: 24 passed, 0 failed — UPGRADE + BACKUP/RESTORE ACCEPTED

@@ -100,6 +100,21 @@ const RET_LBL = { requested: "ret_requested", approved: "ret_approved", received
 const RET_CLR = { requested: "c-oes", approved: "c-oem", received: "c-oem", refunded: "c-oem", rejected: "c-refb", closed: "c-sal" };
 const shipPill = st => `<span class="chip ${st === "delivered" ? "c-oem" : st === "cancelled" || st === "returned" ? "c-refb" : "c-oes"}">${at(SHIP_LBL[st] || st)}</span>`;
 
+/* v8: courier-aware tracking links — the agreed Xpressbees workflow deep-links
+   the courier's own tracking page; unknown couriers fall back to AfterShip. */
+const TRACK_URLS = {
+  xpressbees: awb => `https://www.xpressbees.com/track?waybill=${encodeURIComponent(awb)}`,
+  delhivery: awb => `https://www.delhivery.com/track/${encodeURIComponent(awb)}`,
+  bluedart: awb => `https://www.bluedart.com/trackdartresults?pTrackNo=${encodeURIComponent(awb)}`,
+  dtdc: awb => `https://www.dtdc.in/tracking.asp?TNo=${encodeURIComponent(awb)}`,
+  ekart: awb => `https://ekartlogistics.com/shipmenttrack/${encodeURIComponent(awb)}`,
+};
+const trackUrl = (courier, awb) => {
+  const key = (courier || "").toLowerCase().replace(/[^a-z]/g, "");
+  const fn = TRACK_URLS[key];
+  return fn ? fn(awb) : `https://track.aftership.com/${encodeURIComponent(awb)}`;
+};
+
 /* ================================================================
    ACCOUNT VIEW
    ================================================================ */
@@ -480,9 +495,12 @@ VIEWS.order = function (r) {
             ${shipPill(sh.status)}
           </div>
           <div class="ship-items">
-            ${(sh.items || []).map(it => { const p = partById(it.p); return `
+            ${(sh.items || []).map(it => { const p = partById(it.p);
+              const retQ = it.ret | 0, retOpen = it.ret_open | 0;
+              const retTag = retQ >= it.q ? ` <span class="chip c-refb">returned</span>` : retQ > 0 ? ` <span class="chip c-refb">×${retQ} returned</span>` : retOpen > 0 ? ` <span class="chip c-oes">return pending</span>` : "";
+              return `
             <div class="mini-item">${p ? `<img src="img/${p.img}.jpg" alt="" loading="lazy">` : ""}
-              <div><span>${esc(it.name)}</span><em>×${it.q} · ${esc(condLabel(it.cond))}</em></div>
+              <div><span>${esc(it.name)}${retTag}</span><em>×${it.q} · ${esc(condLabel(it.cond))}</em></div>
               <b>${fmt(it.price * it.q)}</b></div>`; }).join("")}
           </div>
           <div class="ship-meta">
@@ -493,7 +511,7 @@ VIEWS.order = function (r) {
           <div class="ship-acts">
             <button class="btn btn-ghost btn-sm" data-action="invoice" data-id="${esc(o.id)}" data-seller="${esc(sh.seller)}">🧾 ${at("ord_invoice")}</button>
             ${canReturn ? `<button class="btn btn-ghost btn-sm" data-action="ret-open" data-id="${esc(o.id)}" data-seller="${esc(sh.seller)}">↩️ ${at("ord_return")}</button>` : ""}
-            ${sh.tracking_no ? `<a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="https://track.aftership.com/${encodeURIComponent(sh.tracking_no)}">📍 ${at("ord_track")}</a>` : ""}
+            ${sh.tracking_no ? `<a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="${trackUrl(sh.courier, sh.tracking_no)}">📍 ${at("ord_track")}</a>` : ""}
           </div>
         </div>`).join("")}
         <div class="tl-card rv" style="--d:120ms">

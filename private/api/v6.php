@@ -410,7 +410,44 @@ function api_admin_shipment_save(): void {
     $courier = isset($in['courier']) ? trim((string)$in['courier']) : null;
     $tracking = isset($in['tracking_no']) ? trim((string)$in['tracking_no']) : null;
     $note = isset($in['note']) ? trim((string)$in['note']) : null;
-    if ($newStatus === 'dispatched' && $tracking !== null && $tracking === '') fail('tracking_required', 422);
+
+    /* v8: dispatch state machine — a parcel moves only forward, only through
+       the real world. Re-firing the CURRENT status is always allowed (safe
+       retries); any other transition must be a legal step:
+         awaiting -> packed | dispatched | cancelled
+         packed   -> dispatched | cancelled
+         dispatched -> in_transit | delivered | cancelled | returned
+         in_transit -> delivered | cancelled | returned
+         delivered  -> returned (finance refund flow)   [no un-delivering]
+         cancelled / returned are terminal
+       In particular: no awaiting -> delivered jumps, and a delivered/returned
+       parcel is never resurrected. */
+    $curStatus = (string)$sh['status'];
+    if ($newStatus !== null && $newStatus !== $curStatus) {
+        $flow = [
+            'awaiting'   => ['packed', 'dispatched', 'cancelled'],
+            'packed'     => ['dispatched', 'cancelled'],
+            'dispatched' => ['in_transit', 'delivered', 'cancelled', 'returned'],
+            'in_transit' => ['delivered', 'cancelled', 'returned'],
+            'delivered'  => ['returned'],
+            'cancelled'  => [],
+            'returned'   => [],
+        ];
+        if (!in_array($newStatus, $flow[$curStatus] ?? [], true))
+            fail('bad_shipment_transition', 409, ['from' => $curStatus, 'to' => $newStatus,
+                                                  'hint' => 'a parcel cannot jump states — move it one step at a time']);
+    }
+
+    /* v8: handing a parcel to a courier requires BOTH courier and AWB — from
+       this request or already on the shipment row. No AWB, no dispatch. */
+    if ($newStatus === 'dispatched') {
+        $effCourier = $courier ?? (string)$sh['courier'];
+        $effTrk = $tracking ?? (string)$sh['tracking_no'];
+        if ($effCourier === '' || $effTrk === '')
+            fail('courier_and_tracking_required', 422,
+                 ['hint' => 'dispatch needs the courier and the AWB before the parcel can leave']);
+    }
+
     /* v7.1: an online order that has NOT been paid must never leave the building
        — dispatch is refused until payment lands (COD parcels dispatch freely,
        the courier collects the money). Covers dispatched / in_transit /

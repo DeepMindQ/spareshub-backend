@@ -360,10 +360,18 @@ function api_dealer_orders(): void {
     $myQ = $pdo->prepare('SELECT * FROM order_items WHERE order_id = ? AND seller_id = ?');
     $evQ = $pdo->prepare("SELECT status, note, created_at FROM order_events WHERE order_id = ? ORDER BY id");
     $ntQ = $pdo->prepare("SELECT id, author_kind, author, body, created_at FROM dealer_notes WHERE order_id = ? AND seller_id = ? ORDER BY id");
+    /* v8: per-item return tracking for MY items (units refunded / in open cases) */
+    $retQ = $pdo->prepare("SELECT part_id,
+                                  SUM(CASE WHEN status = 'refunded' THEN qty ELSE 0 END) done,
+                                  SUM(CASE WHEN status IN ('requested','approved','received','refund_initiated') THEN qty ELSE 0 END) open
+                           FROM dealer_returns WHERE order_id = ? AND seller_id = ? GROUP BY part_id");
     $out = [];
     foreach ($st->fetchAll() as $o) {
         $itQ->execute([$o['id']]);   $all = $itQ->fetchAll();
         $myQ->execute([$o['id'], $sid]); $mine = $myQ->fetchAll();
+        $retQ->execute([$o['id'], $sid]);
+        $retByPart = [];
+        foreach ($retQ->fetchAll() as $rr) $retByPart[(string)$rr['part_id']] = [(int)$rr['done'], (int)$rr['open']];
         $gross = 0.0; foreach ($mine as $m) $gross += (float)$m['price'] * (int)$m['qty'];
         $sellers = array_unique(array_column($all, 'seller_id'));
         $evQ->execute([$o['id']]);
@@ -381,7 +389,9 @@ function api_dealer_orders(): void {
             'status' => $o['order_status'], 'courier' => $o['courier'] ?? '', 'tracking_no' => $o['tracking_no'] ?? '',
             'my_gross' => round($gross, 2),
             'my_items' => array_map(fn($m) => ['part_id' => $m['part_id'], 'name' => $m['part_name'], 'cond' => $m['cond'],
-                                               'price' => (float)$m['price'], 'qty' => (int)$m['qty']], $mine),
+                                               'price' => (float)$m['price'], 'qty' => (int)$m['qty'],
+                                               'ret' => $retByPart[(string)$m['part_id']][0] ?? 0,
+                                               'ret_open' => $retByPart[(string)$m['part_id']][1] ?? 0], $mine),
             'multi_seller' => count($sellers) > 1,
             'accepted' => $accepted,
             'needs_accept' => $o['order_status'] === 'placed' && !$accepted,

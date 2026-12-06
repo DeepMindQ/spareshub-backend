@@ -1,0 +1,224 @@
+== 0. boot: MySQL staging database ==
+DB: root@127.0.0.1:3307/fixit_staging
+  [PASS] staging database recreated
+  [PASS] staging copy prepared (OTP via SMS hook, e-mails off)
+  [PASS] seed.php on MySQL (schema v2..v8 ensured)
+  [PASS] API server up on 127.0.0.1:8799
+== 1. fixture: staff roles, per-dealer commission, catalog ==
+  [PASS] owner login
+  [PASS] dispatch staff created + login
+  [PASS] finance staff created + login
+  [PASS] support staff created + login
+  [PASS] catalogue staff created + login
+  [PASS] commission rates: dealer A (s1) 10%, dealer B (s3) 12%
+  [PASS] fixture part STGA1 (s1 ₹10,000.00)
+  [PASS] fixture part STGH1 (s3 ₹4,000.00)
+  [PASS] fixture part STGM1 (s3 ₹2,000.00)
+  [PASS] fixture part STGP1 (s3 ₹1,500.00)
+  [PASS] fixture part STGP2 (s3 ₹1,000.00)
+  [PASS] fixture part STGQ1 (s3 ₹800.00)
+  [PASS] fixture part STGC1 (s3 ₹1,500.00)
+  [PASS] customer OTP login — code delivered via SMS hook, NEVER in the API response
+  [PASS] OTP response carries no debug code (launch posture)
+== 2. order 1: dealer A 1 item, dealer B headlamp + mirror (online) ==
+  [PASS] order 1 placed online (₹16,000, 2 dealer parcels)
+  [PASS] order 1 total exactly ₹16,000
+  [PASS] payment captured (simulated UPI)
+  [PASS] dispatch: s1 parcel out via Delhivery (DL1234567890)
+  [PASS] dispatch: s1 parcel delivered
+  [PASS] dispatch: s3 parcel out via Xpressbees (XB9876543210)
+  [PASS] dispatch: s3 parcel delivered
+  [PASS] order 1 delivered (both parcels kept so far)
+  [PASS] dealer A accrued: ₹10,000 − 10% ₹1,000 = ₹9,000
+  [PASS] dealer B accrued: ₹6,000 − 12% ₹720 = ₹5,280
+-- customer returns ONLY the mirror (keeps the headlamp) --
+  [PASS] return case opened for the mirror only
+  [PASS] dealer B portal login
+  [PASS] dealer B approve
+  [PASS] dealer B receive
+  [PASS] dealer B refund (requests ₹2,000; finance must confirm)
+  [PASS] finance refund without a payment reference -> 422
+  [PASS] refund above the case value -> 422 refund_exceeds_case
+  [PASS] finance confirms ₹2,000 refund against UTR-REFUND-0001
+  [PASS] dealer B's parcel STAYS delivered (headlamp kept)
+  [PASS] headlamp item: delivered, 0 units returned
+  [PASS] mirror item: 1 unit returned (tracked on the shipment)
+  [PASS] customer sees B parcel delivered + PARTIALLY refunded
+  [PASS] ONE clawback for the mirror: −(₹2,000 − 12% ₹240) = −₹1,760
+  [PASS] clawback TIED to the return case (return_id) and the earning row (src_ledger_id)
+  [PASS] dealer B's earned commission STAYS accrued
+
+-------- PHASE 1 (order 1): BEFORE PAYOUT --------
+  Customer refund (mirror)    : ₹2,000.00  ref UTR-REFUND-0001
+  Dealer A payable (opening)  : ₹9,000.00
+  Dealer B position (opening) : ₹3,520.00  [headlamp kept: ₹4,000 − 12% ₹480]
+  [PASS] dealer A opening balance ₹9,000.00
+  [PASS] dealer B opening position ₹3,520.00 = exactly the headlamp earnings
+  [PASS] payout created for s1 (₹9,000.00, 1 ledger rows)
+  [PASS] payout UTR-PAY-A-0001 released
+  [PASS] payout created for s3 (₹3,520.00, 2 ledger rows)
+  [PASS] payout UTR-PAY-B-0002 released
+-------- PHASE 2 (order 1): AFTER PAYOUT --------
+  [PASS] dealer A received exactly ₹9,000.00
+  [PASS] dealer B received exactly ₹3,520.00 (headlamp earnings, to the paisa)
+  Dealer A: paid ₹9,000.00 · Dealer B: paid ₹3,520.00
+
+== 3. order 3: dealer B wiper blades ×3 (online) — return 2 of 3 ==
+  [PASS] order 3 placed online (₹2,400, qty 3 of one item)
+  [PASS] payment captured
+  [PASS] order 3 dispatched
+  [PASS] order 3 delivered
+  [PASS] dealer B accrued ₹2,400 − 12% ₹288 = ₹2,112
+  [PASS] return case for qty 2 of 3 opened
+  [PASS] case tracks item + quantity: 2 units, case value ₹1,600
+  [PASS] over-return blocked (2 already returned, only 1 left) -> 409 return_qty_exceeded
+  [PASS] dealer B approve (order 3)
+  [PASS] dealer B receive (order 3)
+  [PASS] dealer B refund (order 3)
+  [PASS] finance confirms ₹1,600 refund (2 units)
+  [PASS] shipment tracks 2 of 3 units returned, parcel stays delivered (1 unit kept)
+  [PASS] clawback −(₹1,600 − 12% ₹192) = −₹1,408, tied to case + earning
+  [PASS] dealer B order-3 position ₹704 = exactly 1 kept blade (₹800 − ₹96)
+  [PASS] payout for order 3: ₹704 (earning ₹2,112 + clawback −₹1,408)
+  [PASS] payout UTR-PAY-B-0003 released
+  [PASS] dealer B paid so far ₹4,224 (₹3,520 + ₹704)
+
+== 4. order 2: dealer B 2 items (COD) — payout first, partial return after ==
+  [PASS] order 2 placed COD (₹2,500, 2 items from one dealer)
+  [PASS] order 2: COD parcel dispatches without prepayment (courier collects)
+  [PASS] order 2: delivered
+  [PASS] finance reconciles the COD collection (payment marked paid)
+  [PASS] dealer B accrued ₹2,500 − 12% ₹300 = ₹2,200
+  [PASS] payout for order 2: ₹2,200 released BEFORE any return
+  [PASS] payout UTR-PAY-B-0004 released
+  [PASS] return opened for the ₹1,500 item (after payout)
+  [PASS] dealer B approve (order 2)
+  [PASS] dealer B receive (order 2)
+  [PASS] dealer B refund (order 2)
+  [PASS] finance confirms ₹1,500 refund against UTR-REFUND-0002
+  [PASS] post-payout clawback −(₹1,500 − 12% ₹180) = −₹1,320, tied to case + earning
+  [PASS] dealer B order-2 position ₹880 = kept item ₹1,000 − ₹120 (paid history untouched)
+  [PASS] money already paid is NEVER rewritten (paid row stays paid)
+  [PASS] dealer B paid amount unchanged by the refund (₹6,424)
+  [PASS] order 2 parcel stays delivered (₹1,000 item kept)
+
+== 5. order 4: full parcel return AFTER payout ==
+  [PASS] order 4 placed COD (₹1,500)
+  [PASS] order 4 delivered
+  [PASS] COD reconciled
+  [PASS] dealer B accrued ₹1,320
+  [PASS] payout for order 4: ₹1,320
+  [PASS] payout UTR-PAY-B-0005 released
+  [PASS] finance confirms ₹1,500 refund (whole parcel)
+  [PASS] FULL return closes the parcel as returned
+  [PASS] full-return clawback sized to the position: −₹1,320 (dealer ends at exactly ₹0, never negative)
+  [PASS] dealer B order-4 position exactly ₹0.00
+
+-- never-earned guard: RTO before delivery --
+  [PASS] order 6 dispatched (not delivered — no earning yet)
+  [PASS] RTO case opened on the undelivered parcel
+  [PASS] finance refunds the RTO ₹1,500
+  [PASS] NO reversal booked — the dealer never earned a credit (defect #2)
+
+== 6. RETRY SAFETY ==
+  [PASS] retry payout pay -> 409 not_processing
+  [PASS] retry payout create (dealer A) -> 422 nothing_eligible
+  [PASS] retry finance refund #1 -> 409 already_resolved (no second deduction)
+  [PASS] retry finance refund #3 -> 409 already_resolved (no second deduction)
+  [PASS] retry finance refund #2 -> 409 already_resolved (no second deduction)
+  [PASS] retry finance refund #4 -> 409 already_resolved (no second deduction)
+  [PASS] duplicate return for the mirror -> 409 (qty already fully returned)
+  [PASS] re-fire delivery on order 1/s1 (same status = allowed)
+  [PASS] re-fire delivery on order 1/s3 (same status = allowed)
+  [PASS] re-fire delivery on order 2/s3 (same status = allowed)
+  [PASS] re-fire return event on order 4 (re-runs the ledger engine)
+  [PASS] ledger byte-for-byte identical after all retries (no row added or mutated)
+  [PASS] dealer A balance unchanged
+  [PASS] dealer B balance unchanged (paid ₹7,744.00, carries ₹-2,640.00)
+
+== 7. dispatch rules: payment, courier+AWB, state machine ==
+  [PASS] order 5 placed online, payment left pending
+  [PASS] dealer portal ship BEFORE payment -> 409 payment_pending
+  [PASS] dispatch queue BEFORE payment -> 409 payment_pending
+  [PASS] order-level shipped BEFORE payment -> 409 payment_pending
+  [PASS] packing while awaiting payment is allowed (prepare, do not ship)
+  [PASS] payment lands
+  [PASS] awaiting/packed -> delivered jump refused -> 409 bad_shipment_transition
+  [PASS] dispatch without courier + AWB -> 422 courier_and_tracking_required
+  [PASS] in_transit before dispatch refused -> 409 bad_shipment_transition
+  [PASS] dispatch WITH courier + AWB -> allowed
+  [PASS] dispatched -> in_transit allowed
+  [PASS] backward transition in_transit -> dispatched refused -> 409
+  [PASS] in_transit -> delivered allowed
+  [PASS] delivered -> packed refused (no un-delivering) -> 409
+
+== 8. COD policy: missing keys / simulator off / outage ==
+  [PASS] owner disables COD
+  [PASS] online checkout, gateway down + COD off -> 502 payment_gateway_error
+  [PASS] cod_allowed=false surfaced (no fallback offered)
+  [PASS] NO order row created (no silent COD conversion)
+  [PASS] explicit COD re-placement with COD off -> 409 cod_disabled
+  [PASS] COD on but outage policy deny -> 502, cod_allowed=false
+  [PASS] outage policy allow -> 502 with cod_allowed=true (storefront MAY offer COD)
+  [PASS] still no order row from the online attempt
+  [PASS] customer EXPLICITLY selects COD at checkout -> order placed as COD
+  [PASS] online payment fails on a real order
+  [PASS] customer explicitly switches the failed order to COD (pod)
+  [PASS] pod with COD disabled -> 403 cod_disabled (policy holds on every path)
+  [PASS] settings restored (COD on, simulator on)
+
+== 9. second device, per-dealer AWB + invoice ==
+  [PASS] same customer signs in on a SECOND device (new OTP via SMS hook)
+  [PASS] order history follows the account on device 2
+  [PASS] device 2: dealer A parcel Delhivery DL1234567890
+  [PASS] device 2: dealer B parcel Xpressbees XB9876543210, delivered
+  [PASS] device 2: mirror shows as returned inside the B parcel
+  [PASS] one tax invoice per dealer (2 invoices)
+  [PASS] dealer B invoice covers headlamp + mirror, subtotal ₹6,000
+
+== 10. staff role matrix, deactivation, audit log ==
+  [PASS] dispatch cannot change store settings -> 403
+  [PASS] finance cannot change store settings -> 403
+  [PASS] dispatch cannot cancel orders (finance-only) -> 403
+  [PASS] dispatch cannot arbitrate returns -> 403
+  [PASS] catalogue cannot move shipments -> 403
+  [PASS] support cannot complete refunds -> 403 (even for a bogus id)
+  [PASS] catalogue CAN manage the catalog (positive flow)
+  [PASS] dispatch CAN work the queue (positive flow)
+  [PASS] owner deactivates the dispatch account
+  [PASS] deactivated staff token loses access immediately -> 401
+  [PASS] deactivated staff cannot sign in again -> 403
+  [PASS] audit log records payouts (payout_pay)
+  [PASS] audit log records refunds (return_refund with reference)
+  [PASS] audit log records settings changes (settings_update)
+  [PASS] audit log records shipment updates (shipment_update)
+  [PASS] audit log records COD payment reconciliation (order_update)
+
+============================================================
+ACCEPTANCE STATEMENT (all figures in rupees, from the ledger)
+============================================================
+  Customer payments received : ₹25,400.00  (orders 1,3 online; 2,4 COD; 5,6 online)
+  Customer refunds confirmed : ₹8,100.00  (5 cases, 5 with payment references)
+    - mirror (order 1, before payout)      ₹2,000  UTR-REFUND-0001
+    - pads   (order 2, after  payout)      ₹1,500  UTR-REFUND-0002
+    - 2 wiper blades (order 3, before)     ₹1,600  UTR-REFUND-0003
+    - cabin filter (order 4, after, FULL)  ₹1,500  UTR-REFUND-0004
+    - RTO refund (order 6, never earned)   ₹1,500  UTR-REFUND-0006  [platform-funded: dealer never paid]
+  Platform commission earned: ₹2,668.00
+  Dealer A (10%): earned ₹9,000 -> paid ₹9,000 (UTR-PAY-A-0001) -> owes ₹0
+  Dealer B (12%):
+    order 1 headlamp kept      ₹3,520 paid (UTR-PAY-B-0002)
+    order 3 one blade kept       ₹704 paid (UTR-PAY-B-0003)
+    order 2 pedal pad kept       ₹880 of ₹2,200 paid (UTR-PAY-B-0004); owes ₹1,320
+    order 4 full return          ₹0 of ₹1,320 paid (UTR-PAY-B-0005); owes ₹1,320
+    paid total ₹7,744.00 · carries ₹-1,320.00 (−₹2,640 clawbacks + ₹1,320 guard-order earning still in queue)
+  Retry deltas                : ₹0.00 on every balance (section 6)
+------------------------------------------------------------
+  [PASS] STATEMENT: refunds sum exactly ₹8,100.00 across 5 referenced cases
+  [PASS] STATEMENT: dealer B paid exactly ₹7,744.00
+  [PASS] STATEMENT: dealer B carries exactly −₹1,320.00 (−₹2,640 post-payout clawbacks + ₹1,320 guard-order earning in queue)
+  [PASS] STATEMENT: dealer A paid exactly ₹9,000.00, owes nothing
+  [PASS] STATEMENT: kept-earnings identity holds on every order (kept gross × (1 − rate))
+
+============================================================
+RESULT: 170 passed, 0 failed — ACCEPTED

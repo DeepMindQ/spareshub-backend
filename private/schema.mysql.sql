@@ -369,12 +369,15 @@ CREATE TABLE IF NOT EXISTS commission_ledger (
   net DOUBLE NOT NULL DEFAULT 0,
   status VARCHAR(10) NOT NULL DEFAULT 'accrued',      -- accrued | paid | reversed
   payout_id INT NULL,
+  return_id INT NULL,                                 -- v8: return case behind a clawback
+  src_ledger_id INT NULL,                             -- v8: original earning row being adjusted
   note VARCHAR(255) NULL,
   created_at DATETIME NULL,
   paid_at DATETIME NULL,
   KEY idx_cl_seller (seller_id, status),
   KEY idx_cl_order (order_id),
-  KEY idx_cl_payout (payout_id)
+  KEY idx_cl_payout (payout_id),
+  KEY idx_cl_return (return_id)
 );
 CREATE TABLE IF NOT EXISTS payouts (
   id INT AUTO_INCREMENT PRIMARY KEY,

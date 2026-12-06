@@ -291,25 +291,43 @@ function ensure_shipments(array $o): array {
 }
 function shipments_to_api(array $o, array $items): array {
     $rows = ensure_shipments($o);
+    /* v8: per-item return tracking — how many units of each part in this
+       dealer's parcel are refunded (money moved) or in an open return case */
+    $retByPart = [];
+    try {
+        $rq = db()->prepare("SELECT part_id,
+                                    SUM(CASE WHEN status = 'refunded' THEN qty ELSE 0 END) done,
+                                    SUM(CASE WHEN status IN ('requested','approved','received','refund_initiated') THEN qty ELSE 0 END) open
+                             FROM dealer_returns WHERE order_id = ? AND seller_id = ? GROUP BY part_id");
+        foreach ($rows as $s) {
+            $rq->execute([(int)$o['id'], (string)$s['seller_id']]);
+            foreach ($rq->fetchAll() as $rr) $retByPart[(string)$s['seller_id'] . '|' . (string)$rr['part_id']] = [(int)$rr['done'], (int)$rr['open']];
+        }
+    } catch (Throwable $e) {}
     $out = [];
     foreach ($rows as $s) {
         $mine = array_values(array_filter($items, fn($it) => (string)$it['seller'] === (string)$s['seller_id']));
-        $amount = 0.0;
-        foreach ($mine as $it) $amount += (float)$it['price'] * (int)$it['q'];
+        $amount = 0.0; $refundedAmt = 0.0;
+        foreach ($mine as $it) {
+            $amount += (float)$it['price'] * (int)$it['q'];
+            $rk = (string)$s['seller_id'] . '|' . (string)($it['p'] ?? '');
+            if (isset($retByPart[$rk]) && $retByPart[$rk][0] > 0) $refundedAmt += (float)$it['price'] * min((int)$it['q'], $retByPart[$rk][0]);
+        }
         /* per-dealer payment view: 'refunded' when the whole parcel value was
            refunded, 'part_refunded' when the customer kept part of it (v7.1) */
         $pay = $o['payment_status'];
-        try {
-            $rf = db()->prepare("SELECT COALESCE(SUM(COALESCE(refund, amount)), 0) FROM dealer_returns WHERE order_id = ? AND seller_id = ? AND status = 'refunded'");
-            $rf->execute([(int)$o['id'], (string)$s['seller_id']]);
-            $refunded = (float)$rf->fetchColumn();
-            if ($refunded > 0) $pay = ($amount > 0 && $refunded + 0.005 >= $amount) ? 'refunded' : 'part_refunded';
-        } catch (Throwable $e) {}
+        if ($refundedAmt > 0) $pay = ($amount > 0 && $refundedAmt + 0.005 >= $amount) ? 'refunded' : 'part_refunded';
         $out[] = ['seller' => (string)$s['seller_id'], 'seller_name' => $s['seller_name'],
                   'status' => (string)$s['status'], 'courier' => $s['courier'], 'tracking_no' => $s['tracking_no'],
                   'dispatched_at' => $s['dispatched_at'], 'delivered_at' => $s['delivered_at'],
                   'return_id' => isset($s['return_id']) ? (int)$s['return_id'] : null,
-                  'items' => $mine, 'amount' => round($amount, 2), 'pay_status' => $pay];
+                  'items' => array_map(function ($it) use ($s, $retByPart) {
+                      $rk = (string)$s['seller_id'] . '|' . (string)($it['p'] ?? '');
+                      $it['ret'] = isset($retByPart[$rk]) ? (int)$retByPart[$rk][0] : 0;      /* units refunded */
+                      $it['ret_open'] = isset($retByPart[$rk]) ? (int)$retByPart[$rk][1] : 0; /* units in an open case */
+                      return $it;
+                  }, $mine),
+                  'amount' => round($amount, 2), 'pay_status' => $pay];
     }
     return $out;
 }

@@ -1,0 +1,30 @@
+== boot: MySQL staging DB with Razorpay TEST keys ==
+  [PASS] seed with Razorpay test keys
+  [PASS] API server up
+== 1. keys configured, gateway unreachable (test keys -> 401 upstream) ==
+  [PASS] owner login
+  [PASS] customer login (otp_debug for the test rig)
+  [PASS] online checkout with unreachable gateway -> 502 payment_gateway_error
+  [PASS] COD fallback policy surfaced (cod_allowed=true by default)
+  [PASS] no order row created by the failed attempt
+  [PASS] outage policy deny -> cod_allowed=false
+== 2. Razorpay checkout callback: POST /api/pay/verify ==
+  [PASS] valid signature -> payment captured, order confirmed
+  [PASS] payment id stored on the order
+  [PASS] forged signature -> 400 bad_signature, order stays pending
+== 3. Razorpay webhooks: POST /api/pay/webhook ==
+  [PASS] payment.captured webhook with valid signature -> order paid
+  [PASS] REPLAYED webhook is idempotent (no duplicate event, status stays paid)
+  [PASS] forged webhook signature -> 400 bad_signature
+  [PASS] unrelated events ignored cleanly
+== 4. dealer settlement model ==
+  [PASS] settlement = payout ledger + UTR bookkeeping (manual RTGS/IMPS per run); ledger rows carry payout_id + UTR
+  Launch settlement flow (see README-DEPLOY 'Dealer settlement'):
+   1. delivery -> commission accrues per dealer in commission_ledger
+   2. T+7 -> finance creates the payout run (rows claimed atomically)
+   3. bank transfer -> finance records the UTR -> rows flip to 'paid'
+   4. refunds claw back against the ledger (never double-deducted)
+   Razorpay Route split-settlement can replace step 2-3 later without
+   schema changes (payouts table already carries gateway-agnostic refs).
+
+RESULT: 16 passed, 0 failed — ACCEPTED

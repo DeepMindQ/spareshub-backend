@@ -154,10 +154,13 @@ CREATE TABLE IF NOT EXISTS commission_ledger (
   commission REAL NOT NULL DEFAULT 0, gateway REAL NOT NULL DEFAULT 0,
   tcs REAL NOT NULL DEFAULT 0, net REAL NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'accrued', payout_id INTEGER,
+  return_id INTEGER,             /* v8: return case behind a clawback */
+  src_ledger_id INTEGER,         /* v8: original earning row being adjusted */
   note TEXT, created_at TEXT, paid_at TEXT);
 CREATE INDEX IF NOT EXISTS idx_cl_seller ON commission_ledger(seller_id, status);
 CREATE INDEX IF NOT EXISTS idx_cl_order ON commission_ledger(order_id);
 CREATE INDEX IF NOT EXISTS idx_cl_payout ON commission_ledger(payout_id);
+CREATE INDEX IF NOT EXISTS idx_cl_return ON commission_ledger(return_id);
 CREATE TABLE IF NOT EXISTS payouts (
   id INTEGER PRIMARY KEY AUTOINCREMENT, payout_no TEXT NOT NULL, seller_id TEXT NOT NULL,
   items INTEGER NOT NULL DEFAULT 0, gross REAL NOT NULL DEFAULT 0,

@@ -115,27 +115,45 @@ statuses, COD/online mix, coupons, courier tracking, backdated timelines).
 It **wipes all existing orders** — run it only before go-live, never after
 real orders exist.
 
-## Step 5c — Acceptance test on your staging database (recommended)
+## Step 5c — Acceptance tests on your staging database (recommended)
 
-Before go-live, run the one-shot MySQL staging acceptance test against an empty
-staging database (it DROPS AND RECREATES the database it is pointed at — never
-point it at production):
+Three committed suites live in `private/tests/` (each DROPS AND RECREATES the
+database it is pointed at — never point them at production; results from the
+release run are committed in `private/tests/results/`):
+
+**1. The two-dealer acceptance test** — `staging_mysql_refund_payout.php`
+(170 checks): five orders through the real HTTP API in rupees — a partial
+return before payout (customer keeps the headlamp, returns the mirror),
+a partial return after payout, a quantity-level return (2 of 3 blades),
+a full parcel return after payout, and an RTO refund where the dealer never
+earned. Asserts the customer refunds (₹ + payment reference), each dealer's
+exact kept earnings, opening/closing balances before and after payout,
+ledger linkage (every clawback tied to its return case and earning row),
+retry idempotency (₹0.00 delta), dispatch guards (unpaid online orders,
+AWB-less dispatch, state-machine jumps), the COD policy on every checkout
+path, staff role matrix + deactivation + audit log, OTP through the SMS hook
+(never displayed), and the second-device view with per-dealer Xpressbees AWB
+and invoices.
+
+**2. Razorpay test-mode** — `razorpay_testmode.php` (16 checks): gateway
+outage with keys configured, checkout-callback signature verification
+(valid + forged), webhook signature verification (valid + forged + replay
+idempotency), and the settlement model.
+
+**3. Upgrade from the previous release** — `upgrade_v7_to_v8.php` (24 checks):
+clones the v7 release, seeds it with data, deploys the current package over
+it, verifies orders/staff/returns/dealer balances survive, runs a fresh order
+on the upgraded build, then demonstrates mysqldump backup -> drop -> restore.
 
 ```bash
-SH_TEST_DB_HOST=localhost SH_TEST_DB_PORT=3306 \
-SH_TEST_DB_USER=YOURUSER SH_TEST_DB_PASS=YOURPASS \
-SH_TEST_DB_NAME=fixit_staging_test \
-php private/tests/staging_mysql_refund_payout.php
+export SH_TEST_DB_HOST=localhost SH_TEST_DB_PORT=3306
+export SH_TEST_DB_USER=YOURUSER SH_TEST_DB_PASS=YOURPASS
+php private/tests/staging_mysql_refund_payout.php          # SH_TEST_DB_NAME=fixit_staging_test
+SH_TEST_DB_NAME=fixit_razorpay_test SH_TEST_PORT=8801 php private/tests/razorpay_testmode.php
+GH_TOKEN=... SH_TEST_DB_NAME=fixit_upgrade_test SH_TEST_PORT=8802 php private/tests/upgrade_v7_to_v8.php
 ```
-
-It boots a fresh schema + seed on MySQL, then proves in rupees, through the
-real HTTP API: a two-dealer order where dealer B supplies two items and the
-customer keeps one — the ₹ refund the customer receives, the retained item's
-earnings the dealer keeps, both dealers' opening and closing balances before
-and after payout, that re-firing the same refund/payout/delivery events
-changes nothing, that an unpaid online parcel cannot be dispatched, and that
-disabling COD prevents an online checkout from silently becoming COD.
-Exit code 0 = accepted. (Needs PHP with pdo_mysql + curl, same as production.)
+Exit code 0 = accepted. (Needs PHP with pdo_mysql + curl, and mysqldump for
+the upgrade suite.)
 
 ## Step 6 — SSL
 
@@ -226,6 +244,72 @@ It cancels online orders unpaid for 60+ minutes (restores stock) and cleans old 
 | Razorpay | ~2% per transaction (check current pricing) |
 | SMS OTP (MSG91 etc.) | ~₹0.15–0.30 per SMS |
 | MySQL, PHP, SSL, cron | included with hosting |
+
+## Dealer settlement (how each dealer's share moves)
+
+At launch Fixit Drive settles dealers **manually through the payout ledger**
+(bookkeeping of record):
+
+1. A dealer's parcel is delivered -> the commission engine accrues one ledger
+   row per dealer order (`gross - commission - gateway = net`), per-dealer
+   commission rates supported.
+2. Seven days after delivery (T+7) the row becomes eligible; finance creates
+   the payout run from Admin > Finance — rows are claimed **atomically**, so a
+   double click or a concurrent run can never pay twice.
+3. The bank transfer (RTGS/IMPS) is executed from the store account; finance
+   records the **UTR** against the payout run — rows flip to `paid`, the
+   dealer is notified with the reference.
+4. Refunds claw back against the ledger: one deduped adjustment per return
+   case, tied (`return_id`, `src_ledger_id`) to the case and the original
+   earning. A dealer who never earned gets no reversal; a full parcel return
+   lands the dealer at exactly ₹0; a partial keep claws back only the
+   refunded item minus commission.
+
+Razorpay Route (automatic split settlement at capture) can replace steps 2–3
+later without schema changes — the `payouts` table already carries
+gateway-agnostic references. Until then the payout ledger + UTR entries are
+the bookkeeping of record for every dealer payment.
+
+## Upgrading from a previous release
+
+1. Back up first: `mysqldump -u USER -p DBNAME > backup-$(date +%F).sql`
+   (restore = drop + recreate the database + `mysql DBNAME < backup.sql` —
+   demonstrated in `private/tests/upgrade_v7_to_v8.php`).
+2. Upload the new `public_html/` and `private/` over the old files
+   (config.local.php holds your credentials — re-check it after the upload).
+3. Run `php private/seed.php` once from `private/` — it self-upgrades the
+   schema (idempotent ALTERs; `upgrade-v8.sql` is provided for manual import
+   via phpMyAdmin instead) and refreshes only catalog tables. Orders, staff
+   accounts, return cases, payouts and dealer ledger balances are untouched.
+4. Smoke-test: sign in as admin, place a test order, dispatch it with a
+   courier + AWB, confirm the ledger accrues.
+
+## Go-live checklist (production release)
+
+- [ ] Domain pointed at the hosting; HTTPS certificate active (cPanel > SSL/TLS)
+- [ ] `config.php`: every CHANGE_ME replaced (DB, jwt_secret, app_url, CORS,
+      Razorpay keys, seed_token rotated) — credentials never committed to git
+- [ ] `private/config.local.php` deleted from production (it is a local override)
+- [ ] `otp_debug = false` + `sms_sender` configured (MSG91 example in config.php)
+      — OTP codes must never be displayed
+- [ ] Razorpay live keys + `webhook_secret` set; webhook URL
+      `https://YOURDOMAIN/api/pay/webhook` configured in the Razorpay dashboard
+- [ ] Payment simulation off: Admin > Settings has no simulator once real keys
+      are set (the API also refuses the simulator when keys are configured
+      unless `pay_sim=1` is set explicitly)
+- [ ] `demo = false` in config.php — the demo seeder refuses to run
+- [ ] `seed.php` / `seed_demo.php` web routes disabled (rotate `seed_token`,
+      or delete both files after seeding — CLI still works for reseeding)
+- [ ] Cron jobs: hourly `php private/cron.php` + daily
+      `mysqldump -u USER -pPASS DBNAME > ~/backups/db-$(date +\%F).sql`
+- [ ] Backups: verified a restore on staging (see upgrade test) + rollback
+      plan: previous ZIP + last night's dump
+- [ ] Staff accounts for Owner/Catalogue/Dispatch/Support/Finance created;
+      seeded admin password changed; demo staff removed
+- [ ] The three acceptance suites re-run green against the production DB
+      credentials on a staging copy
+- [ ] Any temporary GitHub token used to deliver the code REVOKED
+      (Settings > Developer settings > Personal access tokens)
 
 ## Troubleshooting
 

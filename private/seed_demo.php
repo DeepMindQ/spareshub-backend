@@ -18,6 +18,13 @@ if ($is_web) {
     cors();
     if (!hash_equals((string)$GLOBALS['SH_CFG']['seed_token'], qp('token'))) fail('bad_seed_token', 403);
 }
+/* v8 launch guard: demo seeding is refused outright once the store is live
+   (config.php: 'demo' => false). Wipes every order — never run in production. */
+if (($GLOBALS['SH_CFG']['demo'] ?? true) === false) {
+    fwrite(STDERR, "REFUSED: demo seeder is disabled (config.php 'demo' => false) — this store holds real orders.\n");
+    if ($is_web) fail('demo_disabled', 403);
+    exit(1);
+}
 
 $pdo = db();
 $driver = $GLOBALS['SH_CFG']['db']['driver'] ?? 'mysql';
@@ -398,9 +405,13 @@ $retSpecHold = $retSpec = [
   ['return', 'refunded',  'Did not fit my variant', 'Refund processed to source account.'],
   ['return', 'rejected',  'Changed mind', 'Part was used/installed — not eligible per policy.'],
 ];
+/* v8: return carriers are DELIVERED orders only — a delivered order has a
+   commission earning for the seller and a collected payment, so finance
+   refunds on the seeded cases always have a real earning to adjust and a
+   paid order behind them (the v8 refund validations require both). */
 $retRows = $pdo->query("SELECT oi.*, o.order_no, o.customer_name AS buyer, o.created_at AS placed_at
                         FROM order_items oi JOIN orders o ON o.id = oi.order_id
-                        WHERE o.order_status IN ('delivered','shipped') AND oi.seller_id = 's3'
+                        WHERE o.order_status = 'delivered' AND oi.seller_id = 's3'
                         ORDER BY o.id DESC LIMIT 10")->fetchAll();
 /* deterministic: guarantee enough carrier orders for every return spec */
 $needMore = count($retSpecHold) - count($retRows);

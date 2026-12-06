@@ -195,9 +195,11 @@ openOrderModal = async function (orderNo) {   /* eslint-disable-line */
   ${o.shipments.map((sh, i) => `
   <div class="grp-h" style="margin-top:8px">${esc(t("inv_sold_by"))}: ${esc(sh.seller_name || sh.seller)} ${shipStPill(sh.status)} ${sh.pay_status === "refunded" || sh.pay_status === "part_refunded" ? `<span class="pill refunded">${sh.pay_status === "part_refunded" ? "PART-REFUNDED" : "REFUNDED"}</span>` : ""}</div>
   <ul style="list-style:none;font-size:12.5px">
-    ${sh.items.map(it => `<li style="display:flex;gap:8px;padding:4px 0;border-bottom:1px dashed var(--line)">
-      <b style="flex:1">${esc(it.name)}</b><span class="hint">${esc(it.cond)}</span>
-      <span class="mono">× ${it.q}</span><span style="min-width:74px;text-align:right"><b>${inr(it.price * it.q)}</b></span></li>`).join("")}
+    ${sh.items.map(it => { const rq = it.ret | 0, ro = it.ret_open | 0;
+      const tag = rq >= it.q ? ` <span class="pill refunded">×${it.q} RETURNED</span>` : rq > 0 ? ` <span class="pill refunded">×${rq} RETURNED</span>` : ro > 0 ? ` <span class="pill pending">×${ro} RETURN PENDING</span>` : "";
+      return `<li style="display:flex;gap:8px;padding:4px 0;border-bottom:1px dashed var(--line)">
+      <b style="flex:1">${esc(it.name)}${tag}</b><span class="hint">${esc(it.cond)}</span>
+      <span class="mono">× ${it.q}</span><span style="min-width:74px;text-align:right"><b>${inr(it.price * it.q)}</b></span></li>`; }).join("")}
   </ul>
   <div class="grid2" style="align-items:end">
     <div>

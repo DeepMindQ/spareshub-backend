@@ -333,6 +333,22 @@ $up7_cols = $driver === 'mysql' ? [
 foreach ($up7_cols as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
 echo "[1g] v7 ensured (finance refund references, shipment-return links, partially_delivered order status)\n";
 
+/* ---- self-upgrade: v8 ledger linkage (idempotent, best effort) ----
+   return_id / src_ledger_id tie every reversal to the return case and the
+   original earning row (a dealer who never earned gets no reversal; one
+   clawback per return case — see admin.php commission_return_adjust) */
+$up8_cols = $driver === 'mysql' ? [
+    'ALTER TABLE commission_ledger ADD COLUMN return_id INT NULL',
+    'ALTER TABLE commission_ledger ADD COLUMN src_ledger_id INT NULL',
+] : [
+    'ALTER TABLE commission_ledger ADD COLUMN return_id INTEGER',
+    'ALTER TABLE commission_ledger ADD COLUMN src_ledger_id INTEGER',
+];
+foreach ($up8_cols as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
+if ($driver === 'mysql') { try { $pdo->exec('ALTER TABLE commission_ledger ADD INDEX idx_cl_return (return_id)'); } catch (Throwable $e) {} }
+else { try { $pdo->exec('CREATE INDEX IF NOT EXISTS idx_cl_return ON commission_ledger(return_id)'); } catch (Throwable $e) {} }
+echo "[1h] v8 ensured (ledger return_id + src_ledger_id — reversals tied to their origin)\n";
+
 $seedFile = __DIR__ . '/seed.json';
 if (!is_file($seedFile)) { echo "ERROR: seed.json not found\n"; exit(1); }
 $seed = json_decode(file_get_contents($seedFile), true);

@@ -33,12 +33,31 @@ $cfg = [
   /* ---- OTP (login codes) ----------------------------------
      otp_debug = true  -> the code is returned by the API and shown in the
                           UI (no SMS needed). Fine for testing.
-     otp_debug = false -> code is only delivered through sms_sender below. */
+     otp_debug = false -> code is only delivered through sms_sender below.
+     Plug your SMS gateway here (MSG91, Twilio, Fast2SMS...).
+     Signature: function(string $phone, string $text): bool
+     MSG91 example (fill authkey + sender id from your MSG91 dashboard):
+       'sms_sender' => function (string $phone, string $text): bool {
+           $ch = curl_init('https://api.msg91.com/api/v2/sendsms');
+           curl_setopt_array($ch, [
+               CURLOPT_RETURNTRANSFER => true,
+               CURLOPT_POST => true,
+               CURLOPT_POSTFIELDS => json_encode([
+                   'sender' => 'FIXITD',
+                   'route' => '4',
+                   'country' => '91',
+                   'sms' => [['message' => $text, 'to' => [$phone]]],
+               ]),
+               CURLOPT_HTTPHEADER => ['authkey: YOUR_MSG91_AUTHKEY', 'Content-Type: application/json'],
+               CURLOPT_TIMEOUT => 10,
+           ]);
+           $ok = curl_exec($ch) !== false;
+           curl_close($ch);
+           return $ok;
+       }, */
   'otp_debug' => true,
   'otp_digits' => 4,
   'otp_ttl_minutes' => 5,
-  /* Plug your SMS gateway here (MSG91, Twilio, Fast2SMS...).
-     Signature: function(string $phone, string $text): bool  */
   'sms_sender' => null,
 
   /* ---- Razorpay (online payments: UPI / cards / net banking)
@@ -63,6 +82,14 @@ $cfg = [
     'bulky_fee'       => 499,
     'remote_fee'      => 150,         // non-metro pincode surcharge
   ],
+
+  /* ---- Demo mode -------------------------------------------
+     true  = development / staging: demo seeder allowed, payment simulator
+             available when no gateway keys are set.
+     false = PRODUCTION: seed_demo.php refuses to run (it wipes orders),
+             and the API marks /api/seed_demo as disabled. Set to false at
+             launch together with otp_debug = false and pay_sim = 0. */
+  'demo' => true,
 
   /* ---- Seeded admin account (created by seed.php) ---------
      CHANGE THE PASSWORD after first login (Admin > top-right menu). */

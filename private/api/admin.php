@@ -161,20 +161,80 @@ function commission_reverse_order(int $orderId, string $note = ''): int {
     return $n;
 }
 
-/* Negative ledger adjustment when a return is refunded (reduces the
-   seller's next payout by the refunded amount net of commission). */
+/* v8: negative ledger adjustment when a return is refunded — every reversal
+   is TIED to its origin: return_id = the dealer_returns case, src_ledger_id =
+   the original 'order' earning row it adjusts.
+
+   Rules (the anti-double-deduction contract):
+   1. Dedup by return case: one clawback row per return, ever. Retrying the
+      same refund (or re-running this function) is a no-op.
+   2. A clawback is booked ONLY against a real earning (accrued or paid order
+      row for this seller+order). A dealer who never earned a credit — parcel
+      returned before delivery, earning already reversed — gets NO reversal.
+   3. Sizing: a PARTIAL keep claws back refund − commission (the platform
+      refunds the item but keeps its commission). A refund that completes the
+      whole parcel's return sizes the clawback to the dealer's CURRENT
+      position, landing it at exactly ₹0 — the dealer keeps nothing and owes
+      nothing beyond what they were paid. */
 function commission_return_adjust(array $ret): void {
     $pdo = db();
     $sid = (string)$ret['seller_id'];
+    $orderId = (int)$ret['order_id'];
+    /* 1) dedup: return_id column (v8), falling back to the note for pre-v8 rows */
+    try {
+        $dup = $pdo->prepare("SELECT id FROM commission_ledger WHERE kind = 'return_adj' AND return_id = ?");
+        $dup->execute([(int)$ret['id']]);
+        if ($dup->fetch()) return;
+    } catch (Throwable $e) { /* pre-v8 schema */ }
     $dup = $pdo->prepare("SELECT id FROM commission_ledger WHERE order_id = ? AND seller_id = ? AND kind = 'return_adj' AND note = ?");
-    $dup->execute([(int)$ret['order_id'], $sid, 'return #' . $ret['id']]);
+    $dup->execute([$orderId, $sid, 'return #' . $ret['id']]);
     if ($dup->fetch()) return;
+
+    /* 2) the earning this clawback adjusts must exist and be live */
+    $earn = $pdo->prepare("SELECT id FROM commission_ledger WHERE order_id = ? AND seller_id = ? AND kind = 'order' AND status IN ('accrued','paid') ORDER BY id LIMIT 1");
+    $earn->execute([$orderId, $sid]);
+    $src = $earn->fetch();
+    if (!$src) return;                       /* never earned -> no reversal for it */
+
     $refund = round((float)($ret['refund'] !== null ? $ret['refund'] : $ret['amount']), 2);
     $rate = seller_commission_rate($pdo, $sid);
     $comm = round($refund * $rate / 100, 2);
-    $pdo->prepare('INSERT INTO commission_ledger (seller_id, order_id, order_no, kind, gross, rate, commission, gateway, tcs, net, status, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,\'accrued\',?,?)')
-        ->execute([$sid, (int)$ret['order_id'], (string)$ret['order_no'], 'return_adj', -$refund, $rate, -$comm, 0.0, 0.0, -($refund - $comm),
-                   'return #' . $ret['id'], now_utc()]);
+
+    /* 3) sizing: does this refund complete the whole parcel's return?
+       NB: the case row is already status='refunded' at this point (the caller
+       updates it first, inside the same transaction), so the SUM below already
+       includes this refund — never add it twice. */
+    $parcelQ = $pdo->prepare('SELECT COALESCE(SUM(price * qty), 0) FROM order_items WHERE order_id = ? AND seller_id = ?');
+    $parcelQ->execute([$orderId, $sid]);
+    $parcelGross = (float)$parcelQ->fetchColumn();
+    $refundedQ = $pdo->prepare("SELECT COALESCE(SUM(COALESCE(refund, amount)), 0) FROM dealer_returns WHERE order_id = ? AND seller_id = ? AND status = 'refunded'");
+    $refundedQ->execute([$orderId, $sid]);
+    $refundedSum = (float)$refundedQ->fetchColumn();
+    if ($refundedSum < $refund) $refundedSum = $refund;          /* defensive minimum */
+    $posQ = $pdo->prepare("SELECT COALESCE(SUM(net), 0) FROM commission_ledger WHERE order_id = ? AND seller_id = ? AND status IN ('accrued','paid')");
+    $posQ->execute([$orderId, $sid]);
+    $position = round((float)$posQ->fetchColumn(), 2);
+
+    $fullReturn = $parcelGross > 0 && $refundedSum + 0.005 >= $parcelGross;
+    if ($fullReturn) {
+        $clawback = $position;               /* land the position at exactly ₹0 */
+    } else {
+        $clawback = round($refund - $comm, 2);
+        if ($clawback > $position && $position >= 0) $clawback = $position;   /* never claw more than is open */
+    }
+    if ($clawback <= 0) return;              /* nothing to deduct (already at zero) */
+
+    $ins = 'INSERT INTO commission_ledger (seller_id, order_id, order_no, kind, gross, rate, commission, gateway, tcs, net, status, note, created_at'
+         . ', return_id, src_ledger_id) VALUES (?,?,?,?,?,?,?,?,?,?,\'accrued\',?,?,?,?)';
+    try {
+        $pdo->prepare($ins)->execute([$sid, $orderId, (string)$ret['order_no'], 'return_adj', -$refund, $rate, -$comm, 0.0, 0.0, -$clawback,
+                                      'return #' . $ret['id'], now_utc(), (int)$ret['id'], (int)$src['id']]);
+    } catch (Throwable $e) {
+        /* pre-v8 schema: insert without the linkage columns */
+        $pdo->prepare('INSERT INTO commission_ledger (seller_id, order_id, order_no, kind, gross, rate, commission, gateway, tcs, net, status, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,\'accrued\',?,?)')
+            ->execute([$sid, $orderId, (string)$ret['order_no'], 'return_adj', -$refund, $rate, -$comm, 0.0, 0.0, -$clawback,
+                       'return #' . $ret['id'], now_utc()]);
+    }
 }
 
 /* Raise a risk flag (dedup on kind+entity+reason while open). */
@@ -530,6 +590,13 @@ function api_admin_order_update(string $id): void {
             $pdo->prepare('UPDATE offers SET stock = stock + ? WHERE part_id = ? AND seller_id = ? AND cond = ?')
                 ->execute([$it['qty'], $it['part_id'], $it['seller_id'], $it['cond']]);
     }
+    /* v8: the order-level shortcut obeys the same dispatch rules as the queue —
+       an unpaid online order must not be marked shipped/delivered */
+    if (in_array($newStatus, ['shipped', 'delivered'], true)
+        && (string)$o['payment_method'] !== 'cod' && (string)$o['payment_status'] !== 'paid'
+        && $newPay !== 'paid')
+        fail('payment_pending', 409, ['payment_status' => $o['payment_status'], 'payment_method' => $o['payment_method'],
+                                      'hint' => 'online order is unpaid — mark the payment received first']);
     $sets = ['updated_at = ?']; $args = [$now];
     if ($newStatus) { $sets[] = 'order_status = ?'; $args[] = $newStatus; }
     if ($newPay) { $sets[] = 'payment_status = ?'; $args[] = $newPay; }
@@ -567,20 +634,23 @@ function api_admin_order_update(string $id): void {
        v7: "delivered" only closes parcels that actually went out — an
        awaiting/packed parcel is NEVER force-delivered; the order status is
        then recomputed from the shipments (so a partly-shipped order stays
-       "shipped" instead of pretending everything arrived). */
+       "shipped" instead of pretending everything arrived).
+       v8: tracking lands BEFORE the shipped mirror, and only parcels that
+       have a courier + AWB are dispatched — the order-level shortcut cannot
+       bypass the dispatch queue's AWB rule. */
     try {
+        if (($courier !== null && $courier !== '') || ($tracking !== null && $tracking !== ''))
+            $pdo->prepare('UPDATE order_shipments SET courier = COALESCE(NULLIF(?, \'\'), courier), tracking_no = COALESCE(NULLIF(?, \'\'), tracking_no), updated_at = ?, updated_by = ? WHERE order_id = ? AND status IN (\'awaiting\',\'packed\')')
+                ->execute([$courier, $tracking, $now, $me['name'], $o['id']]);
         if ($newStatus === 'delivered')
             $pdo->prepare("UPDATE order_shipments SET status = 'delivered', delivered_at = COALESCE(delivered_at, ?), updated_at = ?, updated_by = ? WHERE order_id = ? AND status IN ('dispatched','in_transit')")
                 ->execute([$now, $now, $me['name'], $o['id']]);
         elseif ($newStatus === 'shipped')
-            $pdo->prepare("UPDATE order_shipments SET status = 'dispatched', dispatched_at = COALESCE(dispatched_at, ?), updated_at = ?, updated_by = ? WHERE order_id = ? AND status IN ('awaiting','packed')")
+            $pdo->prepare("UPDATE order_shipments SET status = 'dispatched', dispatched_at = COALESCE(dispatched_at, ?), updated_at = ?, updated_by = ? WHERE order_id = ? AND status IN ('awaiting','packed') AND courier IS NOT NULL AND courier <> '' AND tracking_no IS NOT NULL AND tracking_no <> ''")
                 ->execute([$now, $now, $me['name'], $o['id']]);
         elseif ($newStatus === 'cancelled')
             $pdo->prepare("UPDATE order_shipments SET status = 'cancelled', updated_at = ?, updated_by = ? WHERE order_id = ? AND status NOT IN ('delivered','returned')")
                 ->execute([$now, $me['name'], $o['id']]);
-        if (($courier !== null && $courier !== '') || ($tracking !== null && $tracking !== ''))
-            $pdo->prepare('UPDATE order_shipments SET courier = COALESCE(NULLIF(?, \'\'), courier), tracking_no = COALESCE(NULLIF(?, \'\'), tracking_no), updated_at = ?, updated_by = ? WHERE order_id = ? AND status IN (\'awaiting\',\'packed\')')
-                ->execute([$courier, $tracking, $now, $me['name'], $o['id']]);
         if ($newStatus !== null) {
             try { commission_reconcile_order((int)$o['id']); } catch (Throwable $e) {}
             try { recompute_order_status((int)$o['id']); } catch (Throwable $e) {}
@@ -1114,48 +1184,75 @@ function api_admin_return_action(): void {
     if ($r['status'] === 'requested' && in_array($action, ['receive', 'refund', 'close'], true) && $note === '') fail('note_required_for_forced_transition', 422);
 
     if ($action === 'refund') {
-        /* v7: finance must confirm the refund against a payment reference */
-        $refundRef = trim((string)($in['refund_ref'] ?? ''));
-        if ($refundRef === '' ) fail('refund_ref_required', 422, ['hint' => 'Razorpay payment id / UTR / bank reference for the money movement']);
+        /* v8: finance confirms the refund against a payment reference — the
+           Razorpay refund id (rfn_…) or the bank UTR of the reconciled
+           transfer. Everything below is ATOMIC: if any write fails the case
+           rolls back to its pending state and the customer never sees
+           "refunded" for a refund that was not recorded. */
+        $refundRef = preg_replace('/[^A-Za-z0-9\-_\.]/', '', strtoupper(trim((string)($in['refund_ref'] ?? ''))));
+        if ($refundRef === '') fail('refund_ref_required', 422, ['hint' => 'Razorpay refund id (rfn_…) / payment id, or the bank UTR of the transfer']);
         if (mb_strlen($refundRef) > 80) fail('refund_ref_too_long', 422);
         $refund = isset($in['refund']) && (float)$in['refund'] > 0 ? round((float)$in['refund'], 2) : round((float)$r['amount'], 2);
+        /* the refund must match the case: positive and never more than the case value */
+        if ($refund <= 0) fail('bad_refund_amount', 422);
+        if ($refund > round((float)$r['amount'], 2) + 0.005) fail('refund_exceeds_case', 422, ['case_amount' => (float)$r['amount']]);
+        /* and the original payment must have been received — you cannot refund
+           money that was never captured (online: Razorpay capture; COD: cash
+           collected on delivery and reconciled by finance) */
+        $ordQ = $pdo->prepare('SELECT payment_method, payment_status, razorpay_payment_id FROM orders WHERE id = ?');
+        $ordQ->execute([(int)$r['order_id']]);
+        $ord = $ordQ->fetch();
+        if ($ord && (string)$ord['payment_status'] !== 'paid')
+            fail('order_not_paid', 409, ['payment_status' => $ord['payment_status'],
+                                         'hint' => 'mark the payment received first — a refund may only leave against captured money']);
+
         $hasRefCol = true;
-        try { $pdo->prepare("UPDATE dealer_returns SET status = 'refunded', refund = ?, refund_ref = ?, comment = COALESCE(NULLIF(?, ''), comment), resolved_at = ? WHERE id = ?")
-            ->execute([$refund, $refundRef, $note, $now, $r['id']]); }
-        catch (Throwable $e) { $hasRefCol = false; $pdo->prepare("UPDATE dealer_returns SET status = 'refunded', refund = ?, comment = COALESCE(NULLIF(?, ''), comment), resolved_at = ? WHERE id = ?")
-            ->execute([$refund, $note, $now, $r['id']]); }
-        $r['refund'] = $refund;
-        try { commission_return_adjust($r); } catch (Throwable $e) {}
-        /* v7.1: was the dealer's WHOLE parcel returned, or does the customer
-           keep part of it? A partial keep must NOT mark the shipment returned
-           and must NOT reverse the dealer's earned commission — the return
-           adjustment already claws back only the refunded item, so the dealer
-           keeps exactly the retained item's earnings. */
-        $parcelQ = $pdo->prepare('SELECT COALESCE(SUM(price * qty), 0) FROM order_items WHERE order_id = ? AND seller_id = ?');
-        $parcelQ->execute([(int)$r['order_id'], (string)$r['seller_id']]);
-        $parcelGross = (float)$parcelQ->fetchColumn();
-        $refQ = $pdo->prepare("SELECT COALESCE(SUM(COALESCE(refund, amount)), 0) FROM dealer_returns WHERE order_id = ? AND seller_id = ? AND status = 'refunded'");
-        $refQ->execute([(int)$r['order_id'], (string)$r['seller_id']]);
-        $refundedSum = (float)$refQ->fetchColumn();
-        $fullReturn = $parcelGross > 0 && $refundedSum + 0.005 >= $parcelGross;
-        if ($fullReturn) {
-            /* the whole parcel goes back — link the case, recompute the order
-               from per-dealer shipments and reverse any not-yet-paid commission */
-            try {
-                $pdo->prepare("UPDATE order_shipments SET status = 'returned', return_id = ?, updated_at = ?, updated_by = ? WHERE order_id = ? AND seller_id = ? AND status NOT IN ('returned','cancelled')")
-                    ->execute([(int)$r['id'], $now, $me['name'], (int)$r['order_id'], (string)$r['seller_id']]);
-            } catch (Throwable $e) { /* pre-v7 column */ }
-            try { commission_reconcile_order((int)$r['order_id']); } catch (Throwable $e) {}
-            try { recompute_order_status((int)$r['order_id']); } catch (Throwable $e) {}
-        } else {
-            /* partial keep: shipment stays delivered, commission stays earned;
-               the ledger needs no reconcile (nothing about the parcel changed) */
-            try { recompute_order_status((int)$r['order_id']); } catch (Throwable $e) {}
+        $pdo->beginTransaction();
+        try {
+            try { $pdo->prepare("UPDATE dealer_returns SET status = 'refunded', refund = ?, refund_ref = ?, comment = COALESCE(NULLIF(?, ''), comment), resolved_at = ? WHERE id = ?")
+                    ->execute([$refund, $refundRef, $note, $now, $r['id']]); }
+            catch (Throwable $e) { $hasRefCol = false; $pdo->prepare("UPDATE dealer_returns SET status = 'refunded', refund = ?, comment = COALESCE(NULLIF(?, ''), comment), resolved_at = ? WHERE id = ?")
+                    ->execute([$refund, $note, $now, $r['id']]); }
+            $r['refund'] = $refund;
+            commission_return_adjust($r);        /* v8: tied, deduped, sized */
+            /* v7.1: was the dealer's WHOLE parcel returned, or does the customer
+               keep part of it? A partial keep must NOT mark the shipment returned
+               and must NOT reverse the dealer's earned commission — the clawback
+               already recovers only the refunded item, so the dealer keeps
+               exactly the retained item's earnings. */
+            $parcelQ = $pdo->prepare('SELECT COALESCE(SUM(price * qty), 0) FROM order_items WHERE order_id = ? AND seller_id = ?');
+            $parcelQ->execute([(int)$r['order_id'], (string)$r['seller_id']]);
+            $parcelGross = (float)$parcelQ->fetchColumn();
+            $refQ = $pdo->prepare("SELECT COALESCE(SUM(COALESCE(refund, amount)), 0) FROM dealer_returns WHERE order_id = ? AND seller_id = ? AND status = 'refunded'");
+            $refQ->execute([(int)$r['order_id'], (string)$r['seller_id']]);
+            $refundedSum = (float)$refQ->fetchColumn();
+            $fullReturn = $parcelGross > 0 && $refundedSum + 0.005 >= $parcelGross;
+            if ($fullReturn) {
+                /* the whole parcel goes back — link the case, recompute the order
+                   from per-dealer shipments and reverse any not-yet-paid commission */
+                try {
+                    $pdo->prepare("UPDATE order_shipments SET status = 'returned', return_id = ?, updated_at = ?, updated_by = ? WHERE order_id = ? AND seller_id = ? AND status NOT IN ('returned','cancelled')")
+                        ->execute([(int)$r['id'], $now, $me['name'], (int)$r['order_id'], (string)$r['seller_id']]);
+                } catch (Throwable $e) { /* pre-v7 column */ }
+                commission_reconcile_order((int)$r['order_id']);
+                recompute_order_status((int)$r['order_id']);
+            } else {
+                /* partial keep: shipment stays delivered, commission stays earned;
+                   the ledger needs no reconcile (nothing about the parcel changed) */
+                recompute_order_status((int)$r['order_id']);
+            }
+            $refSuffix = $hasRefCol ? ' · ref ' . $refundRef : '';
+            $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
+                ->execute([$r['order_id'], 'refund', 'Refund ₹' . number_format($refund, 0) . ' confirmed by finance' . $refSuffix
+                           . ($fullReturn ? ' — parcel fully returned' : ' — partial refund, customer keeps the remaining item(s)') . ($note ? ' — ' . $note : ''), $now]);
+            $pdo->prepare('INSERT INTO return_events (return_id, actor_kind, actor, kind, body, created_at) VALUES (?,?,?,?,?,?)')
+                ->execute([$r['id'], 'admin', $me['name'], 'status',
+                           'Platform refund — ₹' . number_format($refund, 0) . ' confirmed against payment ref ' . $refundRef . ($note ? ' — ' . $note : ''), $now]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            fail('refund_failed', 500, ['hint' => 'case left pending; nothing was booked', 'message' => $e->getMessage()]);
         }
-        $refSuffix = $hasRefCol ? ' · ref ' . $refundRef : '';
-        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
-            ->execute([$r['order_id'], 'refund', 'Refund ₹' . number_format($refund, 0) . ' confirmed by finance' . $refSuffix
-                       . ($fullReturn ? ' — parcel fully returned' : ' — partial refund, customer keeps the remaining item(s)') . ($note ? ' — ' . $note : ''), $now]);
         dealer_notify((string)$r['seller_id'], 'return', 'Return refunded: ' . $r['order_no'],
             'Finance confirmed a ₹' . number_format($refund, 0) . ' refund for ' . $r['part_name'] . ' (ref ' . $refundRef . '). '
             . ($fullReturn ? 'The parcel is closed as returned.' : 'Adjustment booked against your next payout; you keep the earnings on the retained item(s).'), '#/returns');
@@ -1168,12 +1265,15 @@ function api_admin_return_action(): void {
         dealer_notify((string)$r['seller_id'], 'return', 'Return ' . $map[$action] . ': ' . $r['order_no'],
             'Admin arbitration on ' . $r['part_name'] . ($note ? ' — ' . $note : ''), '#/returns');
     }
-    /* v6: arbitration lands in the shared case timeline */
-    try {
-        $pdo->prepare('INSERT INTO return_events (return_id, actor_kind, actor, kind, body, created_at) VALUES (?,?,?,?,?,?)')
-            ->execute([$r['id'], 'admin', $me['name'], 'status',
-                       'Platform ' . $map[$action] . ($action === 'refund' ? ' — refund ₹' . number_format((float)($r['refund'] ?? $r['amount']), 0) . ' confirmed against payment ref' : '') . ($note ? ' — ' . $note : ''), $now]);
-    } catch (Throwable $e) { /* timeline must never block arbitration */ }
+    /* v6: arbitration lands in the shared case timeline (refund already wrote
+       its reference-carrying entry inside the transaction above) */
+    if ($action !== 'refund') {
+        try {
+            $pdo->prepare('INSERT INTO return_events (return_id, actor_kind, actor, kind, body, created_at) VALUES (?,?,?,?,?,?)')
+                ->execute([$r['id'], 'admin', $me['name'], 'status',
+                           'Platform ' . $map[$action] . ($note ? ' — ' . $note : ''), $now]);
+        } catch (Throwable $e) { /* timeline must never block arbitration */ }
+    }
     admin_log('return_' . $action, 'return', (string)$r['order_no'], $r['part_name'] . ($action === 'refund' && !empty($refundRef) ? ' — ref ' . $refundRef : '') . ($note ? ' — ' . $note : ''));
     ok_out(['id' => (int)$r['id'], 'status' => $map[$action], 'refund_ref' => $action === 'refund' ? ($refundRef ?? null) : null]);
 }
@@ -1534,7 +1634,12 @@ function api_admin_commission(): void {
                          $where ORDER BY l.id DESC LIMIT $per OFFSET $off");
     $st->execute($args);
     $rows = $st->fetchAll();
-    foreach ($rows as &$l) { $l['id'] = (int)$l['id']; $l['order_id'] = (int)$l['order_id']; }
+    foreach ($rows as &$l) {
+        $l['id'] = (int)$l['id']; $l['order_id'] = (int)$l['order_id'];
+        /* v8: reversal linkage — which return case and which original earning */
+        $l['return_id'] = isset($l['return_id']) && $l['return_id'] !== null ? (int)$l['return_id'] : null;
+        $l['src_ledger_id'] = isset($l['src_ledger_id']) && $l['src_ledger_id'] !== null ? (int)$l['src_ledger_id'] : null;
+    }
     unset($l);
     $sum = $pdo->prepare("SELECT COALESCE(SUM(l.gross),0) gross, COALESCE(SUM(l.commission),0) commission,
                                  COALESCE(SUM(l.gateway),0) gateway, COALESCE(SUM(l.net),0) net,

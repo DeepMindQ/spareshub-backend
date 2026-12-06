@@ -92,7 +92,10 @@ function api_order_create(): void {
     $simPay = false;
     if ($online && !empty($rzpCfg['key_id']) && !empty($rzpCfg['key_secret'])) {
         $payMethod = 'razorpay';
-        $rzpOrder = razorpay_create_order(round($r['total'] * 100), $u['email'] ?? null, $phone);
+        /* NB: (int) cast — round() returns float and the function is typed int;
+           without it a REAL Razorpay checkout fatals (found by the Razorpay
+           test-mode suite, private/tests/razorpay_testmode.php) */
+        $rzpOrder = razorpay_create_order((int) round($r['total'] * 100), $u['email'] ?? null, $phone);
         if (!$rzpOrder) fail('payment_gateway_error', 502, ['cod_allowed' => $codAllowedOnOutage]);   /* v7: storefront may re-place as COD only when policy allows */
     } elseif ($online) {
         /* gateway not configured: v6 simulated gateway (so success/failure/cancel
@@ -304,6 +307,7 @@ function normalize_items($items): array {
 }
 
 function razorpay_create_order(int $paise, ?string $email, string $phone): ?array {
+    $paise = max(100, $paise);   /* Razorpay minimum ₹1.00 */
     $cfg = $GLOBALS['SH_CFG']['razorpay'];
     $ch = curl_init('https://api.razorpay.com/v1/orders');
     $body = json_encode(['amount' => $paise, 'currency' => 'INR', 'receipt' => 'rcpt_' . rand_token(10),
@@ -327,8 +331,10 @@ function razorpay_create_order(int $paise, ?string $email, string $phone): ?arra
 }
 
 /* =====================================================================
-   v4 — POST /api/returns  (auth)  {order_no, part_id, seller_id, kind: return|rto, reason, comment?}
-   Customer opens a return / RTO request against one seller's line.  */
+   v4 — POST /api/returns  (auth)  {order_no, part_id, seller_id, kind: return|rto, qty?, reason, comment?}
+   Customer opens a return / RTO request against one seller's line — one ITEM
+   at a time (v8: qty defaults to the full line, capped so the total returned
+   units for the line can never exceed the quantity ordered). */
 function api_return_request(): void {
     require_method('POST');
     $u = require_user();
@@ -355,16 +361,23 @@ function api_return_request(): void {
     $it = $itQ->fetch();
     if (!$it) fail('not_in_order', 404);
 
-    /* v7.1: block a second case for the same line while one is open OR already
-       resolved with a refund — otherwise the same item could be refunded twice */
-    $dup = $pdo->prepare("SELECT id FROM dealer_returns WHERE order_id = ? AND part_id = ? AND seller_id = ? AND status IN ('requested','approved','received','refund_initiated','refunded')");
-    $dup->execute([$o['id'], $pid, $sid]);
-    if ($dup->fetch()) fail('return_exists', 409);
+    /* v8: the return tracks the ITEM and its QUANTITY — a customer can return
+       2 of 3 filters, or the mirror but not the headlamp. The total returned
+       quantity for a line can never exceed the quantity ordered (open cases
+       count against the remaining allowance), which is what makes duplicate
+       refund cases harmless: every case refunds its own slice. */
+    $lineQty = (int)$it['qty'];
+    $qty = (int)($in['qty'] ?? $lineQty);
+    if ($qty < 1 || $qty > $lineQty) fail('bad_return_qty', 422, ['ordered' => $lineQty]);
+    $alreadyQ = $pdo->prepare("SELECT COALESCE(SUM(qty), 0) FROM dealer_returns WHERE order_id = ? AND part_id = ? AND seller_id = ? AND status IN ('requested','approved','received','refund_initiated','refunded')");
+    $alreadyQ->execute([$o['id'], $pid, $sid]);
+    $already = (int)$alreadyQ->fetchColumn();
+    if ($qty + $already > $lineQty) fail('return_qty_exceeded', 409, ['ordered' => $lineQty, 'already_returned' => $already]);
 
     $pdo->prepare('INSERT INTO dealer_returns (order_id, order_no, seller_id, user_id, customer_name, part_id, part_name, cond, qty, amount, kind, reason, comment, status, created_at)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-        ->execute([$o['id'], $orderNo, $sid, $u['id'], $u['name'], $pid, $it['part_name'], $it['cond'], (int)$it['qty'],
-                   (float)$it['price'] * (int)$it['qty'], $kind, $reason, $comment ?: null, 'requested', now_utc()]);
+        ->execute([$o['id'], $orderNo, $sid, $u['id'], $u['name'], $pid, $it['part_name'], $it['cond'], $qty,
+                   round((float)$it['price'] * $qty, 2), $kind, $reason, $comment ?: null, 'requested', now_utc()]);
     $rid = (int)$pdo->lastInsertId();
     /* v6: open the case timeline — first entry written by the customer */
     $pdo->prepare('INSERT INTO return_events (return_id, actor_kind, actor, kind, body, created_at) VALUES (?,?,?,?,?,?)')
