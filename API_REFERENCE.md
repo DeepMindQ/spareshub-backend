@@ -1,4 +1,4 @@
-# Fixit Drive API — Reference (v1.0 + v5 ops console)
+# Fixit Drive API — Reference (v1.0 + v5 ops console + v6 staff/accounts)
 
 Base URL: `https://yourdomain.com/api`
 All responses are JSON. `ok: true` on success; errors look like
@@ -23,7 +23,7 @@ Authentication: send `Authorization: Bearer <token>` (from OTP verify / login).
 | POST | `/auth/verify` | `{phone, code}` | `{token, user}` — creates the customer on first login |
 | POST | `/auth/register` | `{name, email, phone, password}` | `{token, user}` |
 | POST | `/auth/login` | `{login, password}` | `{token, user}` (login = email or phone) |
-| GET | `/me` 🔒 | — | profile + order history |
+| GET | `/me` 🔒 | — | profile + order history (with per-dealer shipments) + saved addresses + saved vehicles |
 | PUT | `/me` 🔒 | `{name?, email?, current_password?, password?}` | updated profile |
 
 ## Commerce
@@ -32,7 +32,7 @@ Authentication: send `Authorization: Bearer <token>` (from OTP verify / login).
 |---|---|---|---|
 | POST | `/coupon/check` | `{code, subtotal}` | `{discount, free_ship, labels}` |
 | POST | `/cart/validate` | `{items:[{pid,seller,cond,qty}], coupon, pin}` | server-priced cart + stock check |
-| POST | `/orders` 🔒 | `{items, addr:{name,phone,pin,addr,city,state}, pay: cod\|upi\|card\|nb, coupon?, vehicle?}` | `{order, pay?}` — when Razorpay is configured, `pay` contains `{key, order_id, amount}` for the checkout popup |
+| POST | `/orders` 🔒 | `{items, addr:{...} \| addr_id, pay: cod\|upi\|card\|nb, coupon?, vehicle?}` | `{order, pay?}` — `addr_id` uses a saved address; one shipment row per dealer is created. When Razorpay is configured `pay={key, order_id, amount}`; without keys `pay={sim:true, order_no, amount}` for the simulated gateway (outcome screens) |
 | GET | `/orders/{order_no}` 🔒 | — | order detail + timeline (owner or admin) |
 | POST | `/pay/verify` | `{order_no, razorpay_order_id, razorpay_payment_id, razorpay_signature}` | marks the order paid after HMAC verification |
 | POST | `/pay/webhook` | Razorpay webhook (signature header) | idempotent payment capture |
@@ -159,6 +159,67 @@ by `/dealer/*`.
 platform coupon.
 
 🔑 = requires dealer Bearer token.
+
+## v6 — Customer accounts, payments, staff & operations
+
+### Customer account (mobile-OTP session)
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/addresses` 🔒 | — | saved address book |
+| POST | `/addresses` 🔒 | `{name, phone, pin, addr, city, state, landmark?, is_default?}` | created/updated book |
+| PUT | `/addresses/{id}` 🔒 | same fields | updated book (is_default demotes others) |
+| DELETE | `/addresses/{id}` 🔒 | — | book after removal (default auto-promoted) |
+| GET | `/vehicles` 🔒 | — | saved garage (cross-device) |
+| POST | `/vehicles` 🔒 | `{make, model, year, fuel?, variant?, vin?, plate?}` | garage (dupes per make+model+year are 409) |
+| PUT | `/vehicles/{id}` 🔒 | same fields | updated garage |
+| DELETE | `/vehicles/{id}` 🔒 | — | garage after removal |
+| GET | `/my/returns` 🔒 | — | return cases with full event timeline |
+| GET | `/invoice/{order_no}` 🔒 | — | tax-invoice data — one invoice per dealer shipment (seller GSTIN, HSN lines, AWB) |
+| POST | `/pay/simulate` 🔒 | `{order_no, outcome: success\|failure\|cancel\|pod}` | simulated-gateway outcome: paid / failed / kept-pending / converted to COD. Active only while no Razorpay keys are configured (disable via setting `pay_sim=0`) |
+
+`POST /returns` (v4) now returns `{return_id}` and opens the case timeline with the customer's entry.
+
+### Staff roles & permissions (users.staff_role)
+
+| Role | Permissions (enforced by the API on every call) |
+|---|---|
+| `owner` (or any legacy admin) | everything (`*`) |
+| `catalogue` | orders.view, catalogue.view, catalogue.edit, submissions.review |
+| `dispatch` | orders.view, **dispatch.tracking** (per-dealer courier + AWB + shipment status) |
+| `support` | orders.view, customers.view, returns.view, returns.support (case handling & messages) |
+| `finance` | orders.view, finance.view, **finance.refund**, finance.payout, finance.paystatus, returns.view |
+
+Refunds/payouts require finance; tracking entry requires dispatch; catalogue edits require catalogue; employees management is owner-only. Every action lands in the admin activity log with the staff member's name.
+
+### Admin v6 endpoints
+
+| Method | Path | Perm | Returns / action |
+|---|---|---|---|
+| GET | `/admin/employees` | owner | team list + role/permission matrix |
+| POST | `/admin/employee_save` | owner | `{id?, name, email, password?, staff_role, is_active}` — create/update/deactivate (self lockout blocked) |
+| GET | `/admin/shipments?status=&q=&page=` | dispatch | dispatch queue (open shipments joined with order/customer/items) |
+| POST | `/admin/shipment_save` | dispatch | `{order_id, seller_id, courier?, tracking_no?, status?, note?}` — per-dealer AWB entry; rolls order status (all delivered → delivered, any dispatched → shipped), materializes commission on delivery, notifies the dealer |
+| GET | `/admin/submissions?status=&seller=&q=` | catalogue | dealer part proposals with payload |
+| POST | `/admin/submission_action` | catalogue | `{id, action: approve\|reject, reason?}` — approve creates the part ACTIVE + offer + fitment (live in search immediately); reject requires a reason shown to the dealer |
+| POST | `/admin/offer_pause` | catalogue | `{offer_id \| part_id+seller_id+cond, paused, reason}` — paused offers disappear from search/product/shop and are rejected at cart validation |
+| GET | `/admin/return_case/{id}` | returns.view | full case file: order line + event timeline |
+| POST | `/admin/return_message` | returns.support | message visible to customer + dealer in the case timeline |
+
+`GET /admin/orders?q=` now also matches courier + AWB tracking numbers (order-level and per-dealer). `PUT /admin/orders/{id}` enforces the permission matrix (status/tracking → dispatch, payment_status → finance, cancel → finance/dispatch) and mirrors changes onto the per-dealer shipments. `POST /admin/return_action` refund requires **finance** (support can approve/reject/receive/close + message).
+
+### Dealer v6 endpoints
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/dealer/part_submit` 🔒 | `{name, brand, cat, oem?, cond, price, stock, eta, wty?, descr?, fits?:["Make\|Model"]}` | `{id, status:"pending"}` — new parts wait for catalogue review |
+| GET | `/dealer/submissions` 🔒 | `?status=` | own proposals with status + reviewer reason |
+
+### Database (upgrade-v6.sql / seed.php self-upgrade)
+
+New tables: `order_shipments` (per order × seller), `catalogue_submissions`, `return_events`, `customer_vehicles`.
+New columns: `users.staff_role` + `users.last_login`, `offers.paused` + `offers.pause_reason`.
+Legacy orders are backfilled with per-dealer shipment rows lazily on first read (`ensure_shipments`).
 
 ## Pricing model (server-side, mirrors the storefront)
 

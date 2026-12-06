@@ -61,6 +61,7 @@
           const byId = {}; S.orders.forEach(o => byId[o.id] = o);
           me.orders.forEach(o => { byId[o.id] = o; });
           S.orders = Object.values(byId).sort((a, b) => (a.date < b.date ? 1 : -1));
+          if (Array.isArray(me.addresses)) S.addresses = me.addresses;   /* v6: address book */
           const wj = await call("/wishlist");
           if (wj.ok) wj.wishlist.forEach(pid => { if (!S.wish.includes(pid)) S.wish.push(pid); });
           save();
@@ -118,6 +119,7 @@
       const body = {
         items,
         addr: Object.assign({ phone: S.co.phone }, S.co.addr || {}),
+        addr_id: S.co.addrId || undefined,   /* v6: saved address book */
         pay: S.co.pay || "cod",
         coupon: S.coupon, vehicle: veh ? vehLabel(veh) : null, wa: !!S.co.wa,
       };
@@ -126,7 +128,8 @@
       if (!j.ok) {
         if (btn) { btn.disabled = false; btn.textContent = t("place_cod"); }
         const msg = { out_of_stock: "One of the items just went out of stock — please review your cart",
-                      part_unavailable: "One of the items is no longer available" }[j.error] || ("Order failed: " + (j.error || "unknown"));
+                      part_unavailable: "One of the items is no longer available",
+                      payment_gateway_error: "⚠ Payment service unavailable — nothing was charged. Try again in a few minutes." }[j.error] || ("Order failed: " + (j.error || "unknown"));
         toast("✕ " + msg, "bad"); return;
       }
       const o = j.order;
@@ -136,10 +139,14 @@
         status: o.status || 1, total: o.total, wa: !!S.co.wa, pay: o.pay === "razorpay" ? "upi" : (o.pay || "cod"),
         addr: S.co.addr, veh: body.vehicle, otp: String(1000 + Math.floor(Math.random() * 8999)),
       });
-      S.cart = []; S.coupon = null; S.co.step = 1; S.co.otpOk = false; save();
+      S.cart = []; S.coupon = null; S.co.step = 1; S.co.addrId = null; if (!SH.token) S.co.otpOk = false; save();
 
       if (j.pay && j.pay.key) {           /* Razorpay checkout */
         payRazorpay(j.pay, o, () => { go("#/order/" + o.id + "?new=1"); toast("🎉 " + t("order_ok_t") + " — " + o.id + " · paid"); });
+      } else if (j.pay && j.pay.sim) {    /* v6: simulated gateway — clear outcome screens */
+        if (typeof maybeSaveAddress === "function") maybeSaveAddress(S.co.addr);
+        go("#/pay/" + o.id + "?state=new");
+        toast("🔒 Complete the payment for " + o.id);
       } else {
         go("#/order/" + o.id + "?new=1");
         toast("🎉 " + t("order_ok_t") + " — " + o.id);
@@ -194,7 +201,7 @@
           save(); onDone();
         } else toast("⚠ Payment verifying… we will confirm by SMS", "bad");
       },
-      modal: { ondismiss: () => { toast("ℹ Payment window closed — your order is saved as pending"); go("#/order/" + order.id); render(); } },
+      modal: { ondismiss: () => { toast("ℹ Payment window closed — your order is saved as pending"); go("#/pay/" + order.id + "?state=cancelled"); render(); } },
     });
     rzp.open();
   }

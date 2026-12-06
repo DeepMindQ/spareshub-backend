@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL DEFAULT 'customer',
   is_active INTEGER NOT NULL DEFAULT 1,
   is_blocked INTEGER NOT NULL DEFAULT 0,
+  staff_role TEXT,
+  last_login TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS otp_codes (
@@ -55,6 +57,7 @@ CREATE TABLE IF NOT EXISTS offers (
   eta INTEGER DEFAULT 3, wty TEXT, preorder INTEGER NOT NULL DEFAULT 0,
   views INTEGER NOT NULL DEFAULT 0, low_th INTEGER NOT NULL DEFAULT 5,
   flagged INTEGER NOT NULL DEFAULT 0, flag_reason TEXT,
+  paused INTEGER NOT NULL DEFAULT 0, pause_reason TEXT,
   UNIQUE (part_id, seller_id, cond),
   FOREIGN KEY (part_id) REFERENCES parts(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS fitment (
@@ -175,3 +178,34 @@ CREATE TABLE IF NOT EXISTS announcements (
   audience TEXT NOT NULL DEFAULT 'all', active INTEGER NOT NULL DEFAULT 1,
   created_by TEXT, created_at TEXT, expires_at TEXT);
 CREATE INDEX IF NOT EXISTS idx_an_active ON announcements(active, audience);
+
+/* ============ v6: staff & permissions, shipments, catalogue review, returns, garage ============ */
+CREATE TABLE IF NOT EXISTS order_shipments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL,
+  seller_id TEXT NOT NULL, seller_name TEXT,
+  status TEXT NOT NULL DEFAULT 'awaiting',
+  courier TEXT, tracking_no TEXT,
+  dispatched_at TEXT, delivered_at TEXT,
+  updated_by TEXT, note TEXT,
+  created_at TEXT, updated_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_os_order ON order_shipments(order_id);
+CREATE INDEX IF NOT EXISTS idx_os_status ON order_shipments(status);
+CREATE INDEX IF NOT EXISTS idx_os_trk ON order_shipments(tracking_no);
+CREATE TABLE IF NOT EXISTS catalogue_submissions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, seller_id TEXT NOT NULL,
+  part_id TEXT, kind TEXT NOT NULL DEFAULT 'new',
+  payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+  reason TEXT, reviewer TEXT,
+  created_at TEXT, decided_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_cs_status ON catalogue_submissions(status, id);
+CREATE INDEX IF NOT EXISTS idx_cs_seller ON catalogue_submissions(seller_id, status);
+CREATE TABLE IF NOT EXISTS return_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, return_id INTEGER NOT NULL,
+  actor_kind TEXT NOT NULL DEFAULT 'system', actor TEXT,
+  kind TEXT NOT NULL DEFAULT 'status', body TEXT NOT NULL, created_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_re_return ON return_events(return_id, id);
+CREATE TABLE IF NOT EXISTS customer_vehicles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+  make TEXT NOT NULL, model TEXT NOT NULL, year INTEGER NOT NULL,
+  fuel TEXT, variant TEXT, vin TEXT, plate TEXT, created_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_cv_user ON customer_vehicles(user_id);

@@ -237,6 +237,16 @@ function api_admin_stats(): void {
     } catch (Throwable $e) { $stats['governance'] = array_fill_keys(
         ['kyc_pending','sellers_suspended','returns_open','returns_value','risk_open','risk_high','reviews_flagged','qa_flagged','offers_flagged','announcements_active'], 0); }
 
+    /* v6: staff operations counters (dispatch queue, catalogue review, support) */
+    try {
+    $stats['ops'] = [
+        'shipments_open'   => (int)qval($pdo, "SELECT COUNT(*) FROM order_shipments WHERE status IN ('awaiting','packed')", []),
+        'shipments_transit' => (int)qval($pdo, "SELECT COUNT(*) FROM order_shipments WHERE status IN ('dispatched','in_transit')", []),
+        'submissions_pending' => (int)qval($pdo, "SELECT COUNT(*) FROM catalogue_submissions WHERE status = 'pending'", []),
+        'offers_paused'    => (int)qval($pdo, 'SELECT COUNT(*) FROM offers WHERE paused = 1', []),
+    ];
+    } catch (Throwable $e) { $stats['ops'] = ['shipments_open' => 0, 'shipments_transit' => 0, 'submissions_pending' => 0, 'offers_paused' => 0]; }
+
     /* v5: seller leaderboard (delivered GMV last 30 days) */
     try {
     $stats['top_sellers'] = $pdo->query("SELECT s.id, s.name, s.city, s.kyc_status,
@@ -381,14 +391,18 @@ function api_admin_series(): void {
 /* ---------- GET /api/admin/orders?page=&per_page=&q=&status=&pay=&pay_status=&from=&to= ---------- */
 function api_admin_orders(): void {
     require_method('GET');
-    require_admin();
+    require_perm('orders.view');
     [$page, $per, $off] = page_params();
     $pdo = db();
     $w = ['1=1']; $args = [];
     if (($s = qp('status')) !== '') { $w[] = 'order_status = ?'; $args[] = $s; }
     if (($p = qp('pay')) !== '') { $w[] = 'payment_method = ?'; $args[] = $p; }
     if (($ps = qp('pay_status')) !== '') { $w[] = 'payment_status = ?'; $args[] = $ps; }
-    if (($q = qp('q')) !== '') { $w[] = '(order_no LIKE ? OR customer_name LIKE ? OR phone LIKE ?)'; $like = "%$q%"; array_push($args, $like, $like, $like); }
+    if (($q = qp('q')) !== '') {
+        /* v6: find by order number, customer name/phone OR courier tracking number */
+        $w[] = '(order_no LIKE ? OR customer_name LIKE ? OR phone LIKE ? OR tracking_no LIKE ? OR EXISTS (SELECT 1 FROM order_shipments sh WHERE sh.order_id = orders.id AND (sh.tracking_no LIKE ? OR sh.courier LIKE ?)))';
+        $like = "%$q%"; array_push($args, $like, $like, $like, $like, $like, $like);
+    }
     if (($f = qp('from')) !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $f)) { $w[] = 'created_at >= ?'; $args[] = $f . ' 00:00:00'; }
     if (($t = qp('to')) !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $t)) { $w[] = 'created_at <= ?'; $args[] = $t . ' 23:59:59'; }
     $where = 'WHERE ' . implode(' AND ', $w);
@@ -400,10 +414,12 @@ function api_admin_orders(): void {
     ok_out(['orders' => $out, 'total' => $total, 'page' => $page, 'pages' => max(1, (int)ceil($total / $per)), 'per_page' => $per]);
 }
 
-/* ---------- PUT /api/admin/orders/{id}  {order_status?, payment_status?, note?, courier?, tracking_no?} ---------- */
+/* ---------- PUT /api/admin/orders/{id}  {order_status?, payment_status?, note?, courier?, tracking_no?} ----------
+   v6 permission gates: status/tracking need dispatch; payment_status needs finance;
+   cancel needs finance (refund implications) or the owner. */
 function api_admin_order_update(string $id): void {
     require_method('PUT', 'POST');
-    require_admin();
+    $me = require_perm('orders.view');
     $in = json_in();
     $pdo = db(); $now = now_utc();
     $st = $pdo->prepare('SELECT * FROM orders WHERE id = ? OR order_no = ?');
@@ -414,6 +430,13 @@ function api_admin_order_update(string $id): void {
     $newPay = $in['payment_status'] ?? null;
     if ($newStatus && !in_array($newStatus, ['placed', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'], true)) fail('bad_status');
     if ($newPay && !in_array($newPay, ['pending', 'paid', 'failed', 'refunded'], true)) fail('bad_payment_status');
+    $courier = isset($in['courier']) ? trim((string)$in['courier']) : null;
+    $tracking = isset($in['tracking_no']) ? trim((string)$in['tracking_no']) : null;
+    /* v6: permission gates per action */
+    if ($newStatus !== null && $newStatus !== 'cancelled' && !has_perm($me, 'dispatch.tracking')) fail('forbidden', 403, ['need_perm' => 'dispatch.tracking']);
+    if ($newStatus === 'cancelled' && !has_perm($me, 'finance.refund') && !has_perm($me, 'dispatch.tracking')) fail('forbidden', 403, ['need_perm' => 'finance.refund']);
+    if ($newPay !== null && !has_perm($me, 'finance.paystatus')) fail('forbidden', 403, ['need_perm' => 'finance.paystatus']);
+    if (($courier !== null || $tracking !== null) && !has_perm($me, 'dispatch.tracking')) fail('forbidden', 403, ['need_perm' => 'dispatch.tracking']);
     if ($newStatus === 'cancelled' && $o['order_status'] !== 'cancelled') {
         /* restore stock */
         $items = $pdo->prepare('SELECT part_id, seller_id, cond, qty FROM order_items WHERE order_id = ?');
@@ -455,6 +478,22 @@ function api_admin_order_update(string $id): void {
         if ($newStatus === 'cancelled' && $o['order_status'] !== 'cancelled') commission_reverse_order((int)$o['id'], 'order cancelled by admin');
     } catch (Throwable $e) { /* ledger must never block an order update */ }
 
+    /* v6: mirror order-level status/tracking onto the per-dealer shipments */
+    try {
+        if ($newStatus === 'delivered')
+            $pdo->prepare("UPDATE order_shipments SET status = 'delivered', delivered_at = COALESCE(delivered_at, ?), updated_at = ?, updated_by = ? WHERE order_id = ? AND status NOT IN ('cancelled','returned')")
+                ->execute([$now, $now, $me['name'], $o['id']]);
+        elseif ($newStatus === 'shipped')
+            $pdo->prepare("UPDATE order_shipments SET status = 'dispatched', dispatched_at = COALESCE(dispatched_at, ?), updated_at = ?, updated_by = ? WHERE order_id = ? AND status IN ('awaiting','packed')")
+                ->execute([$now, $now, $me['name'], $o['id']]);
+        elseif ($newStatus === 'cancelled')
+            $pdo->prepare("UPDATE order_shipments SET status = 'cancelled', updated_at = ?, updated_by = ? WHERE order_id = ? AND status NOT IN ('delivered','returned')")
+                ->execute([$now, $me['name'], $o['id']]);
+        if (($courier !== null && $courier !== '') || ($tracking !== null && $tracking !== ''))
+            $pdo->prepare('UPDATE order_shipments SET courier = COALESCE(NULLIF(?, \'\'), courier), tracking_no = COALESCE(NULLIF(?, \'\'), tracking_no), updated_at = ?, updated_by = ? WHERE order_id = ? AND status IN (\'awaiting\',\'packed\')')
+                ->execute([$courier, $tracking, $now, $me['name'], $o['id']]);
+    } catch (Throwable $e) { /* shipment mirror is best-effort */ }
+
     $st = $pdo->prepare('SELECT * FROM orders WHERE id = ?'); $st->execute([$o['id']]);
     ok_out(['order' => order_to_api($st->fetch())]);
 }
@@ -462,7 +501,7 @@ function api_admin_order_update(string $id): void {
 /* ---------- GET /api/admin/products?page=&per_page=&q=&cat=&active= ---------- */
 function api_admin_products(): void {
     require_method('GET');
-    require_admin();
+    require_perm('catalogue.view');
     [$page, $per, $off] = page_params(200);
     $pdo = db();
     $w = ['1=1']; $args = [];
@@ -483,7 +522,7 @@ function api_admin_products(): void {
 /* ---------- POST/PUT /api/admin/products[/{id}] ---------- */
 function api_admin_product_save(?string $id = null): void {
     require_method('POST', 'PUT');
-    require_admin();
+    require_perm('catalogue.edit');
     $in = json_in();
     $pdo = db();
     $pid = $id ?? ($in['id'] ?? null);
@@ -543,7 +582,7 @@ function api_admin_product_save(?string $id = null): void {
 /* ---------- DELETE /api/admin/products/{id} (soft) ---------- */
 function api_admin_product_delete(string $id): void {
     require_method('DELETE', 'POST');
-    require_admin();
+    require_perm('catalogue.edit');
     db()->prepare('UPDATE parts SET is_active = 0 WHERE id = ?')->execute([$id]);
     admin_log('product_deactivate', 'part', $id);
     ok_out(['id' => $id, 'deactivated' => true]);
@@ -552,7 +591,7 @@ function api_admin_product_delete(string $id): void {
 /* ---------- GET /api/admin/offers?part_id=&flagged=1 — offers of one product ---------- */
 function api_admin_offers_list(): void {
     require_method('GET');
-    require_admin();
+    require_perm('catalogue.view');
     $pid = qp('part_id');
     $flagged = qp('flagged') === '1';
     if ($pid === '' && !$flagged) fail('part_id_required');
@@ -570,7 +609,7 @@ function api_admin_offers_list(): void {
 /* ---------- PUT/POST /api/admin/offers  {part_id, seller_id, cond, price, stock, eta, wty, preorder} ---------- */
 function api_admin_offer_save(): void {
     require_method('POST', 'PUT');
-    require_admin();
+    require_perm('catalogue.edit');
     $in = json_in();
     $pdo = db();
     $part = (string)($in['part_id'] ?? ''); $seller = (string)($in['seller_id'] ?? ''); $cond = (string)($in['cond'] ?? '');
@@ -597,7 +636,7 @@ function api_admin_offer_save(): void {
 /* ---------- DELETE /api/admin/offers?part_id=&seller_id=&cond= ---------- */
 function api_admin_offer_delete(): void {
     require_method('DELETE');
-    require_admin();
+    require_perm('catalogue.edit');
     $part = qp('part_id'); $seller = qp('seller_id'); $cond = qp('cond');
     if (!$part || !$seller || !$cond) fail('bad_request');
     $n = db()->prepare('DELETE FROM offers WHERE part_id = ? AND seller_id = ? AND cond = ?');
@@ -732,7 +771,7 @@ function api_admin_coupon_save(): void {
 /* ---------- GET /api/admin/customers?page=&per_page=&q= ---------- */
 function api_admin_customers(): void {
     require_method('GET');
-    require_admin();
+    require_perm('customers.view');
     [$page, $per, $off] = page_params(200);
     $pdo = db();
     $w = ["u.role <> 'x'"]; $args = [];
@@ -750,7 +789,7 @@ function api_admin_customers(): void {
 /* ---------- GET /api/admin/customers/{id} — profile + orders + addresses ---------- */
 function api_admin_customer(string $id): void {
     require_method('GET');
-    require_admin();
+    require_perm('customers.view');
     $pdo = db();
     $st = $pdo->prepare('SELECT id, name, email, phone, role, is_blocked, created_at FROM users WHERE id = ?');
     $st->execute([(int)$id]);
@@ -917,7 +956,7 @@ function recompute_part_rating(string $pid): void {
 /* ---------- GET /api/admin/returns?status=&kind=&seller=&q=&page= ---------- */
 function api_admin_returns(): void {
     require_method('GET');
-    require_admin();
+    require_perm('returns.view');
     [$page, $per, $off] = page_params();
     $pdo = db();
     $w = ['1=1']; $args = [];
@@ -944,8 +983,12 @@ function api_admin_returns(): void {
    Arbitration: admin may force any valid forward transition and override refunds. */
 function api_admin_return_action(): void {
     require_method('POST');
-    require_admin();
+    $me = require_admin();
     $in = json_in();
+    /* v6: refund completion is a finance action; case handling is support */
+    $act = (string)($in['action'] ?? '');
+    if ($act === 'refund' && !has_perm($me, 'finance.refund')) fail('forbidden', 403, ['need_perm' => 'finance.refund']);
+    if ($act !== 'refund' && !has_perm($me, 'returns.support')) fail('forbidden', 403, ['need_perm' => 'returns.support']);
     $pdo = db();
     $st = $pdo->prepare('SELECT r.*, s.name AS seller_name FROM dealer_returns r LEFT JOIN sellers s ON s.id = r.seller_id WHERE r.id = ?');
     $st->execute([(int)($in['id'] ?? 0)]);
@@ -979,6 +1022,12 @@ function api_admin_return_action(): void {
         dealer_notify((string)$r['seller_id'], 'return', 'Return ' . $map[$action] . ': ' . $r['order_no'],
             'Admin arbitration on ' . $r['part_name'] . ($note ? ' — ' . $note : ''), '#/returns');
     }
+    /* v6: arbitration lands in the shared case timeline */
+    try {
+        $pdo->prepare('INSERT INTO return_events (return_id, actor_kind, actor, kind, body, created_at) VALUES (?,?,?,?,?,?)')
+            ->execute([$r['id'], 'admin', $me['name'], 'status',
+                       'Platform ' . $map[$action] . ($action === 'refund' ? ' — refund ₹' . number_format((float)($r['refund'] ?? $r['amount']), 0) : '') . ($note ? ' — ' . $note : ''), $now]);
+    } catch (Throwable $e) { /* timeline must never block arbitration */ }
     admin_log('return_' . $action, 'return', (string)$r['order_no'], $r['part_name'] . ($note ? ' — ' . $note : ''));
     ok_out(['id' => (int)$r['id'], 'status' => $map[$action]]);
 }
@@ -1176,7 +1225,7 @@ function api_admin_risk_action(): void {
 /* ---------- GET /api/admin/payouts/queue — T+7 eligible settlement per seller ---------- */
 function api_admin_payout_queue(): void {
     require_method('GET');
-    require_admin();
+    require_perm('finance.view');
     $pdo = db();
     $cutoff = gmdate('Y-m-d H:i:s', time() - 7 * 86400);
     $st = $pdo->prepare("SELECT l.seller_id, s.name AS seller_name, s.city, s.kyc_status, s.bank_acct, s.upi_id,
@@ -1205,7 +1254,7 @@ function api_admin_payout_queue(): void {
 /* ---------- POST /api/admin/payout_create  {seller_id, ledger_ids?[]} — create a payout run ---------- */
 function api_admin_payout_create(): void {
     require_method('POST');
-    require_admin();
+    require_perm('finance.payout');
     $u = current_user();
     $in = json_in();
     $pdo = db();
@@ -1245,7 +1294,7 @@ function api_admin_payout_create(): void {
 /* ---------- GET /api/admin/payouts?status=&seller=&page= — payout runs ---------- */
 function api_admin_payouts(): void {
     require_method('GET');
-    require_admin();
+    require_perm('finance.view');
     [$page, $per, $off] = page_params();
     $pdo = db();
     $w = ['1=1']; $args = [];
@@ -1270,7 +1319,7 @@ function api_admin_payouts(): void {
 /* ---------- POST /api/admin/payout_action  {id, action: pay|cancel, utr?, note?} ---------- */
 function api_admin_payout_action(): void {
     require_method('POST');
-    require_admin();
+    require_perm('finance.payout');
     $in = json_in();
     $pdo = db();
     $st = $pdo->prepare('SELECT p.*, s.name AS seller_name FROM payouts p LEFT JOIN sellers s ON s.id = p.seller_id WHERE p.id = ?');
@@ -1306,7 +1355,7 @@ function api_admin_payout_action(): void {
 /* ---------- GET /api/admin/commission?month=&seller=&status=&kind=&page= — ledger browser ---------- */
 function api_admin_commission(): void {
     require_method('GET');
-    require_admin();
+    require_perm('finance.view');
     [$page, $per, $off] = page_params(200);
     $pdo = db();
     $w = ['1=1']; $args = [];
@@ -1355,7 +1404,7 @@ function api_admin_commission(): void {
 /* ---------- POST /api/admin/commission_backfill — materialize ledger for delivered orders ---------- */
 function api_admin_commission_backfill(): void {
     require_method('POST');
-    require_admin();
+    require_perm('finance.payout');
     $pdo = db();
     $st = $pdo->query("SELECT o.id FROM orders o
                        WHERE o.order_status = 'delivered'

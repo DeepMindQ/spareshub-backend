@@ -70,6 +70,7 @@ function api_auth_verify(): void {
     }
     if (!(int)$user['is_active']) fail('account_disabled', 403);
     if ((int)($user['is_blocked'] ?? 0)) fail('account_blocked', 403);
+    touch_last_login($user);
     ok_out(['token' => jwt_sign(['uid' => (int)$user['id'], 'role' => $user['role']]),
             'user' => public_user($user)]);
 }
@@ -115,6 +116,7 @@ function api_auth_login(): void {
     if (!$user || !password_verify($pass, (string)$user['password_hash'])) fail('bad_credentials', 401);
     if (!(int)$user['is_active']) fail('account_disabled', 403);
     if ((int)($user['is_blocked'] ?? 0)) fail('account_blocked', 403);
+    touch_last_login($user);
     ok_out(['token' => jwt_sign(['uid' => (int)$user['id'], 'role' => $user['role']]),
             'user' => public_user($user)]);
 }
@@ -123,7 +125,8 @@ function api_auth_login(): void {
 function api_me(): void {
     require_method('GET');
     $u = require_user();
-    ok_out(['user' => public_user($u), 'orders' => user_orders((int)$u['id'])]);
+    ok_out(['user' => public_user($u), 'orders' => user_orders((int)$u['id']),
+            'addresses' => user_addresses((int)$u['id']), 'vehicles' => user_vehicles((int)$u['id'])]);
 }
 
 /* PUT /api/me  {name?, email?, password?, current_password} */
@@ -148,7 +151,33 @@ function api_me_update(): void {
 }
 
 function public_user(array $u): array {
-    return ['id' => (int)$u['id'], 'name' => $u['name'], 'email' => $u['email'], 'phone' => $u['phone'], 'role' => $u['role']];
+    return ['id' => (int)$u['id'], 'name' => $u['name'], 'email' => $u['email'], 'phone' => $u['phone'],
+            'role' => $u['role'], 'staff_role' => $u['staff_role'] ?? null];
+}
+
+function user_addresses(int $uid): array {
+    try {
+        $st = db()->prepare('SELECT id, name, phone, pin, addr, city, state, landmark, is_default FROM addresses WHERE user_id = ? ORDER BY is_default DESC, id');
+        $st->execute([$uid]);
+        $out = [];
+        foreach ($st->fetchAll() as $a)
+            $out[] = ['id' => (int)$a['id'], 'name' => $a['name'], 'phone' => $a['phone'], 'pin' => $a['pin'],
+                      'addr' => $a['addr'], 'city' => $a['city'], 'state' => $a['state'],
+                      'landmark' => $a['landmark'], 'is_default' => (bool)$a['is_default']];
+        return $out;
+    } catch (Throwable $e) { return []; }
+}
+
+function user_vehicles(int $uid): array {
+    try {
+        $st = db()->prepare('SELECT id, make, model, year, fuel, variant, vin, plate FROM customer_vehicles WHERE user_id = ? ORDER BY id');
+        $st->execute([$uid]);
+        $out = [];
+        foreach ($st->fetchAll() as $v)
+            $out[] = ['id' => (int)$v['id'], 'make' => $v['make'], 'model' => $v['model'], 'year' => (int)$v['year'],
+                      'fuel' => $v['fuel'], 'variant' => $v['variant'], 'vin' => $v['vin'], 'plate' => $v['plate']];
+        return $out;
+    } catch (Throwable $e) { return []; }
 }
 
 function user_orders(int $uid): array {
@@ -184,5 +213,6 @@ function order_to_api(array $o): array {
             'addr' => json_decode($o['addr'] ?: 'null', true), 'veh' => $o['vehicle'],
             'courier' => $o['courier'] ?? '', 'tracking_no' => $o['tracking_no'] ?? '',
             'created_raw' => $o['created_at'],
+            'shipments' => shipments_to_api($o, $items),
             'events' => $events, 'pay_url' => $o['payment_status'] === 'pending' && $o['payment_method'] !== 'cod' ? 'pay' : null];
 }

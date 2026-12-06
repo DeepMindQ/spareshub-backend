@@ -248,6 +248,76 @@ $v5_sqlite = [
 foreach (($driver === 'mysql' ? $v5_mysql : $v5_sqlite) as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
 echo "[1e] v5 admin ops ensured (KYC/commission/suspension, moderation flags, ledger, payouts, risk, announcements)\n";
 
+/* ---- self-upgrade: v6 staff & shipments & catalogue review (idempotent, best effort) ---- */
+$up6_cols = $driver === 'mysql' ? [
+    'ALTER TABLE users ADD COLUMN staff_role VARCHAR(16) NULL',
+    'ALTER TABLE users ADD COLUMN last_login DATETIME NULL',
+    'ALTER TABLE offers ADD COLUMN paused INT NOT NULL DEFAULT 0',
+    'ALTER TABLE offers ADD COLUMN pause_reason VARCHAR(255) NULL',
+] : [
+    'ALTER TABLE users ADD COLUMN staff_role TEXT',
+    'ALTER TABLE users ADD COLUMN last_login TEXT',
+    'ALTER TABLE offers ADD COLUMN paused INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE offers ADD COLUMN pause_reason TEXT',
+];
+foreach ($up6_cols as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
+
+/* v6 tables (dual-driver DDL) */
+$v6_mysql = [
+ 'CREATE TABLE IF NOT EXISTS order_shipments (
+  id INT AUTO_INCREMENT PRIMARY KEY, order_id INT NOT NULL, seller_id VARCHAR(20) NOT NULL,
+  seller_name VARCHAR(150) NULL, status VARCHAR(12) NOT NULL DEFAULT \'awaiting\',
+  courier VARCHAR(60) NULL, tracking_no VARCHAR(60) NULL,
+  dispatched_at DATETIME NULL, delivered_at DATETIME NULL,
+  updated_by VARCHAR(150) NULL, note VARCHAR(255) NULL, created_at DATETIME NULL, updated_at DATETIME NULL,
+  KEY idx_os_order (order_id), KEY idx_os_status (status), KEY idx_os_trk (tracking_no))',
+ 'CREATE TABLE IF NOT EXISTS catalogue_submissions (
+  id INT AUTO_INCREMENT PRIMARY KEY, seller_id VARCHAR(20) NOT NULL, part_id VARCHAR(30) NULL,
+  kind VARCHAR(8) NOT NULL DEFAULT \'new\', payload TEXT NOT NULL,
+  status VARCHAR(10) NOT NULL DEFAULT \'pending\', reason VARCHAR(255) NULL, reviewer VARCHAR(150) NULL,
+  created_at DATETIME NULL, decided_at DATETIME NULL,
+  KEY idx_cs_status (status, id), KEY idx_cs_seller (seller_id, status))',
+ 'CREATE TABLE IF NOT EXISTS return_events (
+  id INT AUTO_INCREMENT PRIMARY KEY, return_id INT NOT NULL,
+  actor_kind VARCHAR(8) NOT NULL DEFAULT \'system\', actor VARCHAR(150) NULL,
+  kind VARCHAR(8) NOT NULL DEFAULT \'status\', body TEXT NOT NULL, created_at DATETIME NULL,
+  KEY idx_re_return (return_id, id))',
+ 'CREATE TABLE IF NOT EXISTS customer_vehicles (
+  id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL,
+  make VARCHAR(40) NOT NULL, model VARCHAR(60) NOT NULL, year INT NOT NULL,
+  fuel VARCHAR(20) NULL, variant VARCHAR(60) NULL, vin VARCHAR(20) NULL, plate VARCHAR(20) NULL,
+  created_at DATETIME NULL, KEY idx_cv_user (user_id))',
+];
+$v6_sqlite = [
+ 'CREATE TABLE IF NOT EXISTS order_shipments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, seller_id TEXT NOT NULL,
+  seller_name TEXT, status TEXT NOT NULL DEFAULT \'awaiting\',
+  courier TEXT, tracking_no TEXT, dispatched_at TEXT, delivered_at TEXT,
+  updated_by TEXT, note TEXT, created_at TEXT, updated_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_os_order ON order_shipments(order_id)',
+ 'CREATE INDEX IF NOT EXISTS idx_os_status ON order_shipments(status)',
+ 'CREATE INDEX IF NOT EXISTS idx_os_trk ON order_shipments(tracking_no)',
+ 'CREATE TABLE IF NOT EXISTS catalogue_submissions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, seller_id TEXT NOT NULL, part_id TEXT,
+  kind TEXT NOT NULL DEFAULT \'new\', payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT \'pending\', reason TEXT, reviewer TEXT,
+  created_at TEXT, decided_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_cs_status ON catalogue_submissions(status, id)',
+ 'CREATE INDEX IF NOT EXISTS idx_cs_seller ON catalogue_submissions(seller_id, status)',
+ 'CREATE TABLE IF NOT EXISTS return_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, return_id INTEGER NOT NULL,
+  actor_kind TEXT NOT NULL DEFAULT \'system\', actor TEXT,
+  kind TEXT NOT NULL DEFAULT \'status\', body TEXT NOT NULL, created_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_re_return ON return_events(return_id, id)',
+ 'CREATE TABLE IF NOT EXISTS customer_vehicles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+  make TEXT NOT NULL, model TEXT NOT NULL, year INTEGER NOT NULL,
+  fuel TEXT, variant TEXT, vin TEXT, plate TEXT, created_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_cv_user ON customer_vehicles(user_id)',
+];
+foreach (($driver === 'mysql' ? $v6_mysql : $v6_sqlite) as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
+echo "[1f] v6 ensured (staff roles, per-dealer shipments, catalogue submissions, return events, customer vehicles)\n";
+
 $seedFile = __DIR__ . '/seed.json';
 if (!is_file($seedFile)) { echo "ERROR: seed.json not found\n"; exit(1); }
 $seed = json_decode(file_get_contents($seedFile), true);

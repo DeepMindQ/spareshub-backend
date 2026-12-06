@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
   role VARCHAR(20) NOT NULL DEFAULT 'customer',
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   is_blocked TINYINT(1) NOT NULL DEFAULT 0,
+  staff_role VARCHAR(16) NULL,
+  last_login DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -120,6 +122,8 @@ CREATE TABLE IF NOT EXISTS offers (
   low_th INT NOT NULL DEFAULT 5,
   flagged INT NOT NULL DEFAULT 0,
   flag_reason VARCHAR(255) NULL,
+  paused INT NOT NULL DEFAULT 0,
+  pause_reason VARCHAR(255) NULL,
   UNIQUE KEY uq_offer (part_id, seller_id, cond),
   FOREIGN KEY (part_id) REFERENCES parts(id) ON DELETE CASCADE
 );
@@ -414,4 +418,61 @@ CREATE TABLE IF NOT EXISTS announcements (
   created_at DATETIME NULL,
   expires_at DATETIME NULL,
   KEY idx_an_active (active, audience)
+);
+
+/* ============ v6: staff & permissions, shipments, catalogue review, returns, garage ============ */
+CREATE TABLE IF NOT EXISTS order_shipments (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  order_id INT NOT NULL,
+  seller_id VARCHAR(20) NOT NULL,
+  seller_name VARCHAR(150) NULL,
+  status VARCHAR(12) NOT NULL DEFAULT 'awaiting',
+  courier VARCHAR(60) NULL,
+  tracking_no VARCHAR(60) NULL,
+  dispatched_at DATETIME NULL,
+  delivered_at DATETIME NULL,
+  updated_by VARCHAR(150) NULL,
+  note VARCHAR(255) NULL,
+  created_at DATETIME NULL,
+  updated_at DATETIME NULL,
+  KEY idx_os_order (order_id),
+  KEY idx_os_status (status),
+  KEY idx_os_trk (tracking_no)
+);
+CREATE TABLE IF NOT EXISTS catalogue_submissions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  seller_id VARCHAR(20) NOT NULL,
+  part_id VARCHAR(30) NULL,
+  kind VARCHAR(8) NOT NULL DEFAULT 'new',
+  payload TEXT NOT NULL,
+  status VARCHAR(10) NOT NULL DEFAULT 'pending',
+  reason VARCHAR(255) NULL,
+  reviewer VARCHAR(150) NULL,
+  created_at DATETIME NULL,
+  decided_at DATETIME NULL,
+  KEY idx_cs_status (status, id),
+  KEY idx_cs_seller (seller_id, status)
+);
+CREATE TABLE IF NOT EXISTS return_events (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  return_id INT NOT NULL,
+  actor_kind VARCHAR(8) NOT NULL DEFAULT 'system',
+  actor VARCHAR(150) NULL,
+  kind VARCHAR(8) NOT NULL DEFAULT 'status',
+  body TEXT NOT NULL,
+  created_at DATETIME NULL,
+  KEY idx_re_return (return_id, id)
+);
+CREATE TABLE IF NOT EXISTS customer_vehicles (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  make VARCHAR(40) NOT NULL,
+  model VARCHAR(60) NOT NULL,
+  year INT NOT NULL,
+  fuel VARCHAR(20) NULL,
+  variant VARCHAR(60) NULL,
+  vin VARCHAR(20) NULL,
+  plate VARCHAR(20) NULL,
+  created_at DATETIME NULL,
+  KEY idx_cv_user (user_id)
 );

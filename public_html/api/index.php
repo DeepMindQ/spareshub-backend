@@ -15,6 +15,7 @@ require SH_PRV . '/api/auth.php';
 require SH_PRV . '/api/orders.php';
 require SH_PRV . '/api/admin.php';
 require SH_PRV . '/api/dealer.php';
+require SH_PRV . '/api/v6.php';
 
 cors();
 
@@ -65,6 +66,19 @@ try {
         /* wishlist */
         case $route === 'wishlist' && $method === 'GET':      api_wishlist_get(); break;
         case $a === 'wishlist' && $b !== '' :                 api_wishlist_toggle($b); break;
+
+        /* v6: customer account - saved addresses & vehicles, return cases, invoices */
+        case $route === 'addresses' && $method === 'GET':    api_addresses_list(); break;
+        case $route === 'addresses' && $method === 'POST':   api_address_save(null); break;
+        case $a === 'addresses' && $b !== '' && ($method === 'PUT' || $method === 'POST'): api_address_save($b); break;
+        case $a === 'addresses' && $b !== '' && $method === 'DELETE': api_address_delete($b); break;
+        case $route === 'vehicles' && $method === 'GET':     api_vehicles_list(); break;
+        case $route === 'vehicles' && $method === 'POST':    api_vehicle_save(null); break;
+        case $a === 'vehicles' && $b !== '' && ($method === 'PUT' || $method === 'POST'): api_vehicle_save($b); break;
+        case $a === 'vehicles' && $b !== '' && $method === 'DELETE': api_vehicle_delete($b); break;
+        case $route === 'my/returns' && $method === 'GET':   api_my_returns(); break;
+        case $a === 'invoice' && $b !== '' && $method === 'GET': api_invoice($b); break;
+        case $route === 'pay/simulate' && $method === 'POST': api_pay_simulate(); break;
 
         /* public storefront v4: dealer shop, reviews, Q&A, view counter, returns */
         case $a === 'shop' && $b !== '':                      api_shop($b); break;
@@ -123,6 +137,17 @@ try {
         case $route === 'admin/seller_action' && $method === 'POST': api_admin_seller_action(); break;
         case $route === 'admin/dealer_message' && $method === 'POST': api_admin_dealer_message(); break;
 
+        /* admin v6 - staff & permissions, dispatch queue, catalogue review */
+        case $route === 'admin/employees':                   api_admin_employees(); break;
+        case $route === 'admin/employee_save' && $method === 'POST': api_admin_employee_save(); break;
+        case $route === 'admin/shipments':                   api_admin_shipments(); break;
+        case $route === 'admin/shipment_save' && $method === 'POST': api_admin_shipment_save(); break;
+        case $route === 'admin/submissions':                 api_admin_submissions(); break;
+        case $route === 'admin/submission_action' && $method === 'POST': api_admin_submission_action(); break;
+        case $route === 'admin/offer_pause' && $method === 'POST': api_admin_offer_pause(); break;
+        case $a === 'admin' && $b === 'return_case' && $c !== '': api_admin_return_case($c); break;
+        case $route === 'admin/return_message' && $method === 'POST': api_admin_return_message(); break;
+
         /* dealer portal (seller-scope tokens: {sid, scope:'dealer'}) */
         case $route === 'dealer/login' && $method === 'POST': api_dealer_login(); break;
         case $route === 'dealer/me' && $method === 'GET':     api_dealer_me(); break;
@@ -160,6 +185,10 @@ try {
         case $a === 'dealer' && $b === 'promos' && $c !== '' && $method === 'DELETE': api_dealer_promo_delete($c); break;
         case $route === 'dealer/tcs':                         api_dealer_tcs(); break;
         case $route === 'dealer/invoice':                     api_dealer_invoice(); break;
+
+        /* dealer portal v6 - catalogue submissions */
+        case $route === 'dealer/part_submit' && $method === 'POST': api_dealer_part_submit(); break;
+        case $route === 'dealer/submissions':                 api_dealer_submissions(); break;
 
         default: fail('not_found', 404);
     }

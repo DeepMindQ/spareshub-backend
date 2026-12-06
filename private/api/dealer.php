@@ -712,6 +712,15 @@ function api_dealer_return_action(): void {
     } elseif ($action === 'close') {
         $pdo->prepare("UPDATE dealer_returns SET status = 'closed', resolved_at = ? WHERE id = ?")->execute([$now, $r['id']]);
     }
+    /* v6: every dealer action lands in the shared case timeline */
+    $labels = ['approve' => 'Approved by dealer — send the part back', 'reject' => 'Rejected by dealer',
+               'receive' => 'Part received by dealer', 'refund' => 'Refund processed by dealer',
+               'close' => 'Case closed by dealer'];
+    try {
+        $pdo->prepare('INSERT INTO return_events (return_id, actor_kind, actor, kind, body, created_at) VALUES (?,?,?,?,?,?)')
+            ->execute([$r['id'], 'dealer', $d['name'] ?? $d['id'], 'status',
+                       $labels[$action] . ($comment ? ' — ' . $comment : ''), $now]);
+    } catch (Throwable $e) { /* timeline must never block the action */ }
     dealer_log('dealer_return_' . $action, 'return', (string)$r['order_no'], (string)$r['part_name']);
     ok_out(['id' => (int)$r['id'], 'status' => $action]);
 }
@@ -1242,4 +1251,75 @@ function api_dealer_invoice(): void {
         'items' => $items, 'gross' => round($gross, 2), 'commission_pct' => $comm, 'commission' => $commission,
         'net' => round($gross - $commission, 2),
     ]]);
+}
+
+/* =====================================================================
+   v6 — catalogue submissions: dealers propose NEW parts for review
+   ===================================================================== */
+
+/* ---------- POST /api/dealer/part_submit  {name, brand, cat, oem, cond, price, stock, eta, wty, fits?[], descr?, img?}
+   New part proposals wait for catalogue-team approval before going live. */
+function api_dealer_part_submit(): void {
+    require_method('POST');
+    $d = require_dealer();
+    $in = json_in();
+    $name = trim((string)($in['name'] ?? ''));
+    $brand = trim((string)($in['brand'] ?? ''));
+    $cat = trim((string)($in['cat'] ?? ''));
+    $oem = strtoupper(trim((string)($in['oem'] ?? '')));
+    $cond = strtoupper(trim((string)($in['cond'] ?? 'OES')));
+    $price = (float)($in['price'] ?? 0);
+    $stock = (int)($in['stock'] ?? -1);
+    $eta = (int)($in['eta'] ?? 3);
+    $wty = trim((string)($in['wty'] ?? ''));
+    $descr = trim((string)($in['descr'] ?? ''));
+    $img = trim((string)($in['img'] ?? ''));
+    $fits = $in['fits'] ?? [];
+    if (mb_strlen($name) < 3) fail('invalid_name', 422);
+    if ($price <= 0) fail('invalid_price', 422);
+    if ($stock < 0) fail('invalid_stock', 422);
+    if ($eta < 0 || $eta > 30) fail('invalid_eta', 422);
+    if (!in_array($cond, ['OEM', 'OES', 'REFA', 'REFB', 'SAL', 'RPR'], true)) fail('bad_cond', 422);
+    if (!is_array($fits)) $fits = [];
+    if (count($fits) > 30) fail('too_many_fits', 422);
+    if ($oem !== '' && mb_strlen($oem) > 24) fail('too_long', 422);
+
+    /* duplicate pending proposal for the same OEM + name from this dealer? */
+    $pdo = db();
+    $dup = $pdo->prepare("SELECT id FROM catalogue_submissions WHERE seller_id = ? AND status = 'pending' AND part_id IS NULL AND payload LIKE ? LIMIT 1");
+    $dup->execute([$d['id'], '%' . $oem . '%']);
+    if ($oem !== '' && $dup->fetch()) fail('submission_exists', 409);
+
+    $payload = json_encode(['name' => $name, 'brand' => $brand, 'cat' => $cat, 'oem' => $oem, 'cond' => $cond,
+                            'price' => round($price, 2), 'stock' => $stock, 'eta' => $eta, 'wty' => $wty,
+                            'descr' => mb_substr($descr, 0, 800), 'img' => $img, 'fits' => $fits,
+                            'mrp' => (float)($in['mrp'] ?? 0) ?: round($price, 2)], JSON_UNESCAPED_UNICODE);
+    $pdo->prepare("INSERT INTO catalogue_submissions (seller_id, part_id, kind, payload, status, created_at) VALUES (?,NULL,'new',?,'pending',?)")
+        ->execute([$d['id'], $payload, now_utc()]);
+    $sid = (int)$pdo->lastInsertId();
+    dealer_log('dealer_part_submit', 'submission', (string)$sid, $name . " ($cond ₹$price)");
+    ok_out(['id' => $sid, 'status' => 'pending']);
+}
+
+/* ---------- GET /api/dealer/submissions?status= — my proposals with review outcome ---------- */
+function api_dealer_submissions(): void {
+    require_method('GET');
+    $d = require_dealer();
+    $pdo = db();
+    $w = ['seller_id = ?']; $args = [$d['id']];
+    if (($s = qp('status')) !== '') { $w[] = 'status = ?'; $args[] = $s; }
+    $st = $pdo->prepare('SELECT * FROM catalogue_submissions WHERE ' . implode(' AND ', $w) . ' ORDER BY id DESC LIMIT 100');
+    $st->execute($args);
+    $rows = [];
+    foreach ($st->fetchAll() as $r) {
+        $p = json_decode((string)$r['payload'], true) ?: [];
+        $rows[] = ['id' => (int)$r['id'], 'part_id' => $r['part_id'], 'kind' => $r['kind'],
+                   'name' => $p['name'] ?? '', 'brand' => $p['brand'] ?? '', 'oem' => $p['oem'] ?? '',
+                   'cat' => $p['cat'] ?? '', 'cond' => $p['cond'] ?? '', 'price' => (float)($p['price'] ?? 0),
+                   'stock' => (int)($p['stock'] ?? 0), 'fits' => count((array)($p['fits'] ?? [])),
+                   'status' => $r['status'], 'reason' => $r['reason'], 'reviewer' => $r['reviewer'],
+                   'created_at' => $r['created_at'], 'decided_at' => $r['decided_at']];
+    }
+    $pending = (int)qval($pdo, "SELECT COUNT(*) FROM catalogue_submissions WHERE seller_id = ? AND status = 'pending'", [$d['id']]);
+    ok_out(['submissions' => $rows, 'pending' => $pending]);
 }

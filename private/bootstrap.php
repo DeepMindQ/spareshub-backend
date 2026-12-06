@@ -161,11 +161,11 @@ function current_user(): ?array {
     if ($u !== false) return $u;
     $claims = jwt_verify(bearer_token());
     if (!$claims || empty($claims['uid'])) return $u = null;
-    $st = db()->prepare('SELECT id, name, email, phone, role, is_active, is_blocked, created_at FROM users WHERE id = ?');
+    $st = db()->prepare('SELECT id, name, email, phone, role, is_active, is_blocked, staff_role, last_login, created_at FROM users WHERE id = ?');
     $row = null;
     try { $st->execute([(int)$claims['uid']]); $row = $st->fetch(); }
-    catch (Throwable $e) { /* pre-upgrade DB without is_blocked */
-        $st = db()->prepare('SELECT id, name, email, phone, role, is_active, created_at FROM users WHERE id = ?');
+    catch (Throwable $e) { /* pre-upgrade DB without staff_role */
+        $st = db()->prepare('SELECT id, name, email, phone, role, is_active, is_blocked, created_at FROM users WHERE id = ?');
         $st->execute([(int)$claims['uid']]); $row = $st->fetch();
     }
     if (!$row || !(int)$row['is_active'] || (int)($row['is_blocked'] ?? 0)) return $u = null;
@@ -180,6 +180,89 @@ function require_admin(): array {
     $u = require_user();
     if ($u['role'] !== 'admin') fail('forbidden', 403);
     return $u;
+}
+
+/* ---------- v6: staff roles & permissions ----------
+   staff_role: owner (or legacy NULL admin) = full access;
+   catalogue = product/offer/submission review; dispatch = tracking & shipment ops;
+   support = returns queue & customer contact; finance = refunds, payouts, payment status. */
+const SH_PERMS = [
+    'owner'     => ['*'],
+    'catalogue' => ['orders.view', 'catalogue.view', 'catalogue.edit', 'submissions.review'],
+    'dispatch'  => ['orders.view', 'dispatch.tracking'],
+    'support'   => ['orders.view', 'customers.view', 'returns.view', 'returns.support'],
+    'finance'   => ['orders.view', 'finance.view', 'finance.refund', 'finance.payout', 'finance.paystatus', 'returns.view'],
+];
+function staff_perms(?string $role): array {
+    if ($role === null || $role === '' || $role === 'owner') return ['*'];
+    return SH_PERMS[$role] ?? [];
+}
+function has_perm(array $user, string $perm): bool {
+    $perms = staff_perms(isset($user['staff_role']) ? (string)$user['staff_role'] : null);
+    return in_array('*', $perms, true) || in_array($perm, $perms, true);
+}
+function require_perm(string $perm): array {
+    $u = require_admin();
+    if (!has_perm($u, $perm)) fail('forbidden', 403, ['need_perm' => $perm]);
+    return $u;
+}
+function touch_last_login(array $u): void {
+    try { db()->prepare('UPDATE users SET last_login = ? WHERE id = ?')->execute([now_utc(), $u['id']]); } catch (Throwable $e) {}
+}
+
+/* ---------- v6: per-dealer shipments ----------
+   Every order x seller gets one shipment row (lazily backfilled for legacy
+   orders). Statuses: awaiting|packed|dispatched|in_transit|delivered|cancelled|returned */
+const SHIP_STATUSES = ['awaiting', 'packed', 'dispatched', 'in_transit', 'delivered', 'cancelled', 'returned'];
+function ensure_shipments(array $o): array {
+    $pdo = db();
+    $st = $pdo->prepare('SELECT * FROM order_shipments WHERE order_id = ? ORDER BY id');
+    $st->execute([(int)$o['id']]);
+    $rows = $st->fetchAll();
+    if ($rows) return $rows;
+    /* backfill: one row per distinct seller among the order items */
+    $it = $pdo->prepare('SELECT seller_id, seller_name FROM order_items WHERE order_id = ?');
+    $it->execute([(int)$o['id']]);
+    $sellers = [];
+    foreach ($it->fetchAll() as $r) $sellers[$r['seller_id']] = $r['seller_name'];
+    if (!$sellers) return [];
+    $now = now_utc();
+    $ins = $pdo->prepare('INSERT INTO order_shipments (order_id, seller_id, seller_name, status, courier, tracking_no, dispatched_at, delivered_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)');
+    /* legacy order-level tracking (pre-v6 data) maps onto the first seller's shipment */
+    $legacyTrk = !empty($o['tracking_no']) || !empty($o['courier']);
+    $legacyStatus = $o['order_status'] === 'shipped' ? 'dispatched' : ($o['order_status'] === 'delivered' ? 'delivered' : 'awaiting');
+    $i = 0;
+    foreach ($sellers as $sid => $sname) {
+        $useLegacy = $legacyTrk && $i === 0 && in_array($o['order_status'], ['shipped', 'delivered'], true);
+        $ins->execute([(int)$o['id'], (string)$sid, $sname, $useLegacy ? $legacyStatus : 'awaiting',
+                       $useLegacy ? $o['courier'] : null, $useLegacy ? $o['tracking_no'] : null,
+                       $useLegacy && $o['order_status'] !== 'awaiting' ? $now : null,
+                       $useLegacy && $o['order_status'] === 'delivered' ? $now : null, $now, $now]);
+        $i++;
+    }
+    $st->execute([(int)$o['id']]);
+    return $st->fetchAll();
+}
+function shipments_to_api(array $o, array $items): array {
+    $rows = ensure_shipments($o);
+    $out = [];
+    foreach ($rows as $s) {
+        $mine = array_values(array_filter($items, fn($it) => (string)$it['seller'] === (string)$s['seller_id']));
+        $amount = 0.0;
+        foreach ($mine as $it) $amount += (float)$it['price'] * (int)$it['q'];
+        /* per-dealer payment view: refunded when a completed return covers this seller */
+        $pay = $o['payment_status'];
+        try {
+            $rf = db()->prepare("SELECT COUNT(*) FROM dealer_returns WHERE order_id = ? AND seller_id = ? AND status = 'refunded'");
+            $rf->execute([(int)$o['id'], (string)$s['seller_id']]);
+            if ((int)$rf->fetchColumn() > 0) $pay = 'refunded';
+        } catch (Throwable $e) {}
+        $out[] = ['seller' => (string)$s['seller_id'], 'seller_name' => $s['seller_name'],
+                  'status' => (string)$s['status'], 'courier' => $s['courier'], 'tracking_no' => $s['tracking_no'],
+                  'dispatched_at' => $s['dispatched_at'], 'delivered_at' => $s['delivered_at'],
+                  'items' => $mine, 'amount' => round($amount, 2), 'pay_status' => $pay];
+    }
+    return $out;
 }
 
 /* ---------- misc ---------- */
@@ -246,7 +329,7 @@ function cart_pricing(array $items, ?string $coupon_code, string $pin): array {
     foreach ($items as $it) {
         $pid = (string)($it['pid'] ?? ''); $qty = max(1, min(9, (int)($it['qty'] ?? 1)));
         $seller = (string)($it['seller'] ?? ''); $cond = (string)($it['cond'] ?? '');
-        $st = $pdo->prepare('SELECT p.id, p.name, p.mrp, p.img, p.bulky, p.hazmat, p.is_active, o.price, o.stock, o.preorder, s.vacation, s.suspended
+        $st = $pdo->prepare('SELECT p.id, p.name, p.mrp, p.img, p.bulky, p.hazmat, p.is_active, o.price, o.stock, o.preorder, o.paused, s.vacation, s.suspended
                              FROM parts p JOIN offers o ON o.part_id = p.id AND o.seller_id = ? AND o.cond = ?
                              JOIN sellers s ON s.id = o.seller_id
                              WHERE p.id = ?');
@@ -255,6 +338,7 @@ function cart_pricing(array $items, ?string $coupon_code, string $pin): array {
         if (!$row) { $err = ['part_unavailable', $pid]; break; }              /* v5: missing listing also blocks */
         if (!(int)$row['is_active'] || (int)($row['vacation'] ?? 0)) { $err = ['part_unavailable', $pid]; break; }
         if ((int)($row['suspended'] ?? 0)) { $err = ['part_unavailable', $pid]; break; }   /* v5: suspended seller */
+        if ((int)($row['paused'] ?? 0)) { $err = ['part_unavailable', $pid]; break; }       /* v6: listing paused by catalogue team */
         if ((int)$row['stock'] < $qty && !(int)$row['preorder']) { $err = ['out_of_stock', $pid]; break; }
         $sub += (float)$row['price'] * $qty;
         $mrp += (float)$row['mrp'] * $qty;

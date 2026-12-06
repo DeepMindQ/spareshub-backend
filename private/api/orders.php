@@ -49,7 +49,7 @@ function api_cart_validate(): void {
     ok_out(['pricing' => $r]);
 }
 
-/* POST /api/orders  (auth)  {items, addr:{name,phone,pin,addr,city,state,landmark}, pay, coupon, vehicle, wa} */
+/* POST /api/orders  (auth)  {items, addr:{name,phone,pin,addr,city,state,landmark} | addr_id, pay, coupon, vehicle, wa} */
 function api_order_create(): void {
     require_method('POST');
     $u = require_user();
@@ -57,6 +57,16 @@ function api_order_create(): void {
     $items = normalize_items($in['items'] ?? []);
     if (!$items) fail('empty_cart');
     $addr = $in['addr'] ?? [];
+    /* v6: saved address book — addr_id wins when present */
+    if (!empty($in['addr_id'])) {
+        $sa = db()->prepare('SELECT * FROM addresses WHERE id = ? AND user_id = ?');
+        $sa->execute([(int)$in['addr_id'], $u['id']]);
+        $row = $sa->fetch();
+        if (!$row) fail('address_not_found', 404);
+        $addr = ['name' => $row['name'], 'phone' => $row['phone'], 'pin' => $row['pin'],
+                 'addr' => $row['addr'], 'city' => $row['city'], 'state' => $row['state'],
+                 'landmark' => $row['landmark'], 'addr_id' => (int)$row['id']];
+    }
     $pay = in_array($in['pay'] ?? 'cod', ['cod', 'upi', 'card', 'nb'], true) ? ($in['pay'] ?? 'cod') : 'cod';
     if ($pay === 'cod' && setting('cod_enabled', '1') === '0') fail('cod_disabled', 409);
     $pin = preg_replace('/\D+/', '', (string)($addr['pin'] ?? ''));
@@ -76,14 +86,16 @@ function api_order_create(): void {
     $online = $pay !== 'cod';
     $payMethod = 'cod';
     $rzpOrder = null;
+    $simPay = false;
     if ($online && !empty($rzpCfg['key_id']) && !empty($rzpCfg['key_secret'])) {
         $payMethod = 'razorpay';
         $rzpOrder = razorpay_create_order(round($r['total'] * 100), $u['email'] ?? null, $phone);
         if (!$rzpOrder) fail('payment_gateway_error', 502);
     } elseif ($online) {
-        /* gateway not configured yet: record as pay-on-delivery */
-        $payMethod = 'cod';
-        $pay = 'cod';
+        /* gateway not configured: v6 simulated gateway (so success/failure/cancel
+           outcomes are demonstrable). Disable via setting pay_sim=0. */
+        if (setting('pay_sim', '1') !== '0') { $payMethod = 'online'; $simPay = true; }
+        else { $payMethod = 'cod'; $pay = 'cod'; }   /* forced COD fallback */
     }
 
     $pdo->beginTransaction();
@@ -109,8 +121,18 @@ function api_order_create(): void {
             $stS->execute([$l['seller']]); $s = $stS->fetch();
             $stI->execute([$oid, $l['pid'], $p ? $p['name'] : $l['name'], $p ? $p['oem'] : '', $l['seller'], $s ? $s['name'] : '', $l['cond'], $l['price'], $l['qty']]);
         }
+        /* v6: one shipment row per dealer in the order (dispatch worklist) */
+        $shIns = $pdo->prepare('INSERT INTO order_shipments (order_id, seller_id, seller_name, status, created_at, updated_at) VALUES (?,?,?,?,?,?)');
+        $seenSellers = [];
+        foreach ($r['lines'] as $l) {
+            if (isset($seenSellers[$l['seller']])) continue;
+            $seenSellers[$l['seller']] = true;
+            $stS->execute([$l['seller']]);
+            $sn = $stS->fetch();
+            $shIns->execute([$oid, $l['seller'], $sn ? $sn['name'] : $l['seller'], 'awaiting', $now, $now]);
+        }
         $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
-            ->execute([$oid, 'placed', 'Order placed' . ($payMethod === 'razorpay' ? ' — awaiting online payment' : ' (cash on delivery)'), $now]);
+            ->execute([$oid, 'placed', 'Order placed' . ($payMethod !== 'cod' ? ' — awaiting online payment' : ' (cash on delivery)') . ' · ' . count($seenSellers) . ' dealer shipment' . (count($seenSellers) > 1 ? 's' : ''), $now]);
         if (!empty($r['coupon'])) {
             $pdo->prepare('UPDATE coupons SET used_count = used_count + 1 WHERE code = ?')->execute([$r['coupon']]);
             if (!empty($r['promo_seller'])) {
@@ -163,8 +185,9 @@ function api_order_create(): void {
     } } catch (Throwable $e) { /* risk flags never break checkout */ }
 
     ok_out(['order' => $order,
-            'pay' => $payMethod === 'razorpay' ? ['key' => $rzpCfg['key_id'], 'order_id' => $rzpOrder['id'],
-                                                  'amount' => round($r['total'] * 100), 'currency' => 'INR'] : null]);
+            'pay' => $simPay ? ['sim' => true, 'order_no' => $orderNo, 'amount' => round($r['total'] * 100), 'currency' => 'INR'] :
+                   ($payMethod === 'razorpay' ? ['key' => $rzpCfg['key_id'], 'order_id' => $rzpOrder['id'],
+                                                  'amount' => round($r['total'] * 100), 'currency' => 'INR'] : null)]);
 }
 
 /* POST /api/pay/verify  {order_no, razorpay_order_id, razorpay_payment_id, razorpay_signature} */
@@ -328,7 +351,12 @@ function api_return_request(): void {
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
         ->execute([$o['id'], $orderNo, $sid, $u['id'], $u['name'], $pid, $it['part_name'], $it['cond'], (int)$it['qty'],
                    (float)$it['price'] * (int)$it['qty'], $kind, $reason, $comment ?: null, 'requested', now_utc()]);
+    $rid = (int)$pdo->lastInsertId();
+    /* v6: open the case timeline — first entry written by the customer */
+    $pdo->prepare('INSERT INTO return_events (return_id, actor_kind, actor, kind, body, created_at) VALUES (?,?,?,?,?,?)')
+        ->execute([$rid, 'customer', $u['name'], 'status',
+                   ($kind === 'rto' ? 'RTO requested' : 'Return requested') . ' — ' . $reason . ($comment ? ' ("' . $comment . '")' : ''), now_utc()]);
     dealer_notify($sid, 'return', ($kind === 'rto' ? 'RTO raised: ' : 'Return requested: ') . $orderNo,
         $it['part_name'] . ' — ' . $reason, '#/returns');
-    ok_out(['requested' => true]);
+    ok_out(['requested' => true, 'return_id' => $rid]);
 }

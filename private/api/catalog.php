@@ -39,7 +39,7 @@ function api_bootstrap(): void {
 
     $parts = [];
     $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name FROM offers o LEFT JOIN sellers s ON s.id = o.seller_id
-                          WHERE o.part_id = ? AND COALESCE(s.suspended, 0) = 0 ORDER BY o.price');
+                          WHERE o.part_id = ? AND COALESCE(o.paused, 0) = 0 AND COALESCE(s.suspended, 0) = 0 ORDER BY o.price');
     $stF = $pdo->prepare('SELECT brand, model FROM fitment WHERE part_id = ?');
     foreach ($pdo->query('SELECT * FROM parts WHERE is_active = 1 ORDER BY id') as $p) {
         $stO->execute([$p['id']]);
@@ -123,7 +123,7 @@ function api_product_detail(string $id): void {
     if (!$p) fail('not_found', 404);
     $offers = [];
     $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name, s.rating AS seller_rating FROM offers o LEFT JOIN sellers s ON s.id = o.seller_id
-                          WHERE o.part_id = ? AND COALESCE(s.suspended, 0) = 0 ORDER BY o.price');
+                          WHERE o.part_id = ? AND COALESCE(o.paused, 0) = 0 AND COALESCE(s.suspended, 0) = 0 ORDER BY o.price');
     $stO->execute([$id]);
     foreach ($stO->fetchAll() as $o)
         $offers[] = ['seller' => $o['seller_id'], 'seller_name' => $o['seller_name'], 'cond' => $o['cond'],
@@ -158,7 +158,7 @@ function api_shop(string $sid): void {
     if (!empty($s['suspended']) && (int)$s['suspended']) fail('not_found', 404);   /* v5: suspended shops are unreachable */
     $of = $pdo->prepare("SELECT f.part_id, f.cond, f.price, f.stock, f.eta, f.preorder, p.name, p.img, p.cat, p.rating
                          FROM offers f JOIN parts p ON p.id = f.part_id
-                         WHERE f.seller_id = ? AND p.is_active = 1
+                         WHERE f.seller_id = ? AND p.is_active = 1 AND COALESCE(f.paused, 0) = 0
                          ORDER BY p.name LIMIT 300");
     $of->execute([$s['id']]);
     $offers = [];

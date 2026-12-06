@@ -534,6 +534,7 @@ const NAV = [
   { id: "dash",     icon: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>' },
   { group: "nav_ops" },
   { id: "orders",   icon: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/>' },
+  { id: "dispatch", icon: '<path d="M5 18h13"/><path d="M5 18a2 2 0 1 1 0-.01"/><circle cx="7.5" cy="18" r="2"/><circle cx="16.5" cy="18" r="2"/><path d="M9 18h6"/><path d="m8 5 6 2-1 6H8l-1-5 1-3Z"/>' },
   { id: "returns",  icon: '<path d="M3 7v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7"/><path d="M1 4h9l2 3h11"/><path d="m10 12 2 2 4-4"/>' },
   { id: "risk",     icon: '<path d="M12 2 3 7v6c0 5 4 8 9 9 5-1 9-4 9-9V7Z"/><path d="M12 8v4M12 15.5h.01"/>' },
   { id: "moderation", icon: '<path d="M4 20h16M6 16V9M12 16V5M18 16v-5"/>' },
@@ -548,21 +549,49 @@ const NAV = [
   { id: "coupons",  icon: '<path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-6Z"/><path d="M13 5v14" stroke-dasharray="2 2"/>' },
   { id: "announcements", icon: '<path d="m3 11 18-6v14L3 13Z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>' },
   { group: "nav_system" },
+  { id: "team",     icon: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>' },
   { id: "settings", icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>' },
   { id: "log",      icon: '<path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/>' },
 ];
-const SUBS = { dash: "sub_dash", orders: "sub_orders", returns: "sub_returns", risk: "sub_risk",
+
+/* ---------- v6: staff roles & permissions (mirror of the backend SH_PERMS) ---------- */
+const ROLE_PERMS = {
+  owner: ["*"],
+  catalogue: ["orders.view", "catalogue.view", "catalogue.edit", "submissions.review"],
+  dispatch: ["orders.view", "dispatch.tracking"],
+  support: ["orders.view", "customers.view", "returns.view", "returns.support"],
+  finance: ["orders.view", "finance.view", "finance.refund", "finance.payout", "finance.paystatus", "returns.view"],
+};
+const NAV_PERM = {
+  dash: "orders.view", orders: "orders.view", dispatch: "dispatch.tracking", returns: "returns.view",
+  finance: "finance.view", products: "catalogue.view", customers: "customers.view", team: "employees.manage",
+  /* owner-only surfaces (no staff role carries these perms) */
+  risk: "governance.manage", moderation: "governance.manage", sellers: "governance.manage",
+  coupons: "governance.manage", announcements: "governance.manage", settings: "governance.manage", log: "governance.manage",
+};
+function can(perm) {
+  if (!ME) return false;
+  const ps = ROLE_PERMS[ME.staff_role || "owner"] || [];
+  return ps.includes("*") || ps.includes(perm);
+}
+const SUBS = { dash: "sub_dash", orders: "sub_orders", dispatch: "sub_dispatch", returns: "sub_returns", risk: "sub_risk",
                moderation: "sub_moderation", finance: "sub_finance", products: "sub_products",
                sellers: "sub_sellers", coupons: "sub_coupons", customers: "sub_customers",
-               announcements: "sub_announcements", settings: "sub_settings", log: "sub_log" };
+               announcements: "sub_announcements", settings: "sub_settings", log: "sub_log", team: "sub_team" };
 
 let TODO_COUNTS = {};
 function renderSidebar() {
   let h = "";
+  let lastGroupShown = "";
   for (const n of NAV) {
-    if (n.group) { h += `<div class="sb-group">${esc(t(n.group))}</div>`; continue; }
+    if (n.group) { lastGroupShown = ""; h += `<div class="sb-group" data-g="${n.group}">${esc(t(n.group))}</div>`; continue; }
+    /* v6: hide nav items this staff role cannot open */
+    if (NAV_PERM[n.id] && !can(NAV_PERM[n.id])) { $(`#sbnav [data-g="${lastGroupShown}"]`)?.remove(); continue; }
+    lastGroupShown = "";
     const cntOf = { orders: TODO_COUNTS.placed, returns: TODO_COUNTS.returns_open, risk: TODO_COUNTS.risk_open,
-                    sellers: TODO_COUNTS.kyc_pending, moderation: TODO_COUNTS.flagged_content }[n.id] || 0;
+                    sellers: TODO_COUNTS.kyc_pending, moderation: TODO_COUNTS.flagged_content,
+                    dispatch: (TODO_COUNTS.ops && TODO_COUNTS.ops.shipments_open) || 0,
+                    products: (TODO_COUNTS.ops && TODO_COUNTS.ops.submissions_pending) || 0 }[n.id] || 0;
     const cnt = cntOf ? `<span class="cnt">${cntOf > 99 ? "99+" : cntOf}</span>` : "";
     h += `<button class="sb-item${ROUTE === n.id ? " on" : ""}" data-r="${n.id}">
       <svg viewBox="0 0 24 24">${n.icon}</svg><span>${esc(t("nav_" + n.id))}</span>${cnt}</button>`;
@@ -592,8 +621,10 @@ function renderLoginI18n() {
 function renderTop() {
   $("#pgTitle").textContent = t("nav_" + ROUTE);
   $("#pgSub").textContent = t(SUBS[ROUTE] || "");
-  $("#whoName").textContent = ME ? ME.name : "—";
+  $("#whoName").textContent = ME ? ME.name + (ME.staff_role && ME.staff_role !== "owner" ? ` (${t("role_" + ME.staff_role)})` : "") : "—";
   $("#whoMail").textContent = ME ? ME.email : "—";
+  const badge = $("#sbBadge");
+  if (badge && ME && ME.staff_role && ME.staff_role !== "owner") badge.textContent = ME.staff_role.toUpperCase();
 }
 
 let ROUTE = "dash";
@@ -601,10 +632,10 @@ function load(tab) {
   ROUTE = tab;
   renderSidebar(); renderTop();
   $("#main").innerHTML = SKELETON;
-  const fn = { dash: viewDash, orders: viewOrders, returns: viewReturns, risk: viewRisk,
+  const fn = { dash: viewDash, orders: viewOrders, dispatch: viewDispatch, returns: viewReturns, risk: viewRisk,
                moderation: viewModeration, finance: viewFinance, products: viewProducts,
                sellers: viewSellers, coupons: viewCoupons, customers: viewCustomers,
-               announcements: viewAnnouncements, settings: viewSettings, log: viewLog }[tab];
+               announcements: viewAnnouncements, settings: viewSettings, log: viewLog, team: viewTeam }[tab];
   if (!fn) { location.hash = "#/dash"; return; }
   Promise.resolve().then(fn).catch(e => { $("#main").innerHTML = `<div class="card panel"><div class="err">${esc(t("error_occurred"))}${esc(e.message)}</div></div>`; });
 }
@@ -635,6 +666,7 @@ async function enter() {
       TODO_COUNTS.risk_open = g.risk_open || 0;
       TODO_COUNTS.kyc_pending = g.kyc_pending || 0;
       TODO_COUNTS.flagged_content = (g.reviews_flagged || 0) + (g.qa_flagged || 0) + (g.offers_flagged || 0);
+      if (s.stats.ops) TODO_COUNTS.ops = s.stats.ops;
       renderSidebar();
     }
   } catch (e) { /* non-fatal */ }
@@ -711,3 +743,48 @@ renderLang();
     logout();
   } else renderLogin();
 })();
+
+/* ================= v6 i18n additions ================= */
+Object.assign(I18N.en, {
+  nav_dispatch: "Dispatch", nav_team: "Team", sub_dispatch: "Per-dealer shipments & AWB tracking", sub_team: "Employees, roles & permissions",
+  role_owner: "Owner", role_catalogue: "Catalogue", role_dispatch: "Dispatch", role_support: "Support", role_finance: "Finance",
+  team_member: "Employee", team_role: "Role", team_active: "Active", team_lastlogin: "Last sign-in", team_add: "Add employee",
+  team_edit: "Edit employee", team_perm: "Permissions", team_pass: "Password (min 8, blank = keep)", team_deactivate: "Deactivate",
+  team_hint: "Roles are enforced by the API: dispatch enters tracking, finance approves refunds & payouts, catalogue reviews listings, support handles returns.",
+  dsp_queue: "Dispatch queue", dsp_awaiting: "Awaiting pickup", dsp_transit: "In transit", dsp_done: "Delivered",
+  dsp_enter: "Enter tracking", dsp_courier: "Courier", dsp_awb: "AWB / tracking no.", dsp_move: "Move shipment",
+  dsp_order: "Order", dsp_dealer: "Dealer", dsp_items: "Items", dsp_shipstat: "Shipment status",
+  cat_submissions: "Dealer submissions", cat_review: "Review", cat_payload: "Proposal", cat_fits: "Fitment",
+  cat_approve: "Approve & publish", cat_pause: "Pause listing", cat_restore: "Restore listing",
+  cat_pause_reason: "Reason (dealer sees this)", cat_sub_approved: "Approved — the part is live in customer search",
+  ret_case_t: "Case history", ret_msg: "Message to customer & dealer", ret_send: "Send message", ret_need_finance: "Requires Finance",
+  ord_ship_block: "Dealer shipment", ord_pay_actions: "Payment actions", ord_need_perm: "No permission",
+});
+Object.assign(I18N.hi, {
+  nav_dispatch: "डिस्पैच", nav_team: "टीम", sub_dispatch: "प्रति-डीलर शिपमेंट और AWB ट्रैकिंग", sub_team: "कर्मचारी, भूमिकाएँ और अनुमतियाँ",
+  role_owner: "मालिक", role_catalogue: "कैटलॉग", role_dispatch: "डिस्पैच", role_support: "सपोर्ट", role_finance: "फाइनेंस",
+  team_member: "कर्मचारी", team_role: "भूमिका", team_active: "सक्रिय", team_lastlogin: "अंतिम लॉगिन", team_add: "कर्मचारी जोड़ें", team_edit: "कर्मचारी बदलें", team_perm: "अनुमतियाँ", team_pass: "पासवर्ड (8+, खाली = नहीं बदलें)", team_deactivate: "निष्क्रिय",
+  team_hint: "भूमिकाएँ API में लागू हैं: डिस्पैच ट्रैकिंग भरता है, फाइनेंस रिफंड व पेआउट साँझता है, कैटलॉग लिस्टिंग देखता है, सपोर्ट रिटर्न संभालता है।",
+  dsp_queue: "डिस्पैच क्यू", dsp_awaiting: "पिकअप लंबित", dsp_transit: "रास्ते में", dsp_done: "डिलीवर हुई",
+  dsp_enter: "ट्रैकिंग भरें", dsp_courier: "कुरियर", dsp_awb: "AWB / ट्रैकिंग नं.", dsp_move: "शिपमेंट आगे बढ़ाएं",
+  dsp_order: "ऑर्डर", dsp_dealer: "डीलर", dsp_items: "आइटम", dsp_shipstat: "शिपमेंट स्थिति",
+  cat_submissions: "डीलर प्रस्ताव", cat_review: "समीक्षा", cat_payload: "प्रस्ताव", cat_fits: "फिटमेंट",
+  cat_approve: "स्वीकार कर प्रकाशित करें", cat_pause: "लिस्टिंग रोकें", cat_restore: "लिस्टिंग पुनर्स्थापित करें",
+  cat_pause_reason: "कारण (डीलर देखेगा)", cat_sub_approved: "स्वीकृत — पार्ट ग्राहक खोज में लाइव है",
+  ret_case_t: "केस इतिहास", ret_msg: "ग्राहक और डीलर को संदेश", ret_send: "संदेश भेजें", ret_need_finance: "फाइनेंस चाहिए",
+  ord_ship_block: "डीलर शिपमेंट", ord_pay_actions: "भुगतान कार्रवाईं", ord_need_perm: "अनुमति नहीं",
+});
+Object.assign(I18N.mr, {
+  nav_dispatch: "डिस्पॅच", nav_team: "टीम", sub_dispatch: "प्रति-डीलर शिपमेंट आणि AWB ट्रॅकिंग", sub_team: "कर्मचारी, भूमिका आणि परवानग्‍या",
+  role_owner: "मालक", role_catalogue: "कॅटलॉग", role_dispatch: "डिस्पॅच", role_support: "सपोर्ट", role_finance: "फायनन्स",
+  team_member: "कर्मचारी", team_role: "भूमिका", team_active: "सक्रिय", team_lastlogin: "शेवटी लॉगिन", team_add: "कर्मचारी जोडा", team_edit: "कर्मचारी बदला", team_perm: "परवानग्‍या", team_pass: "पासवर्ड (8+, रिकामे = नाही बदलले)", team_deactivate: "निष्क्रिय",
+  team_hint: "भूमिका API मध्ये लागू आहेत: डिस्पॅच ट्रॅकिंग भरतो, फायनन्स रिफंड आणि पेआउट मंजूर करतो, कॅटलॉग लिस्टिंग तपासतो, सपोर्ट रिटर्न पाहतो.",
+  dsp_queue: "डिस्पॅच क्यू", dsp_awaiting: "पिकअप प्रष्‍ट", dsp_transit: "वाटेत", dsp_done: "डिलिव्हर झाली",
+  dsp_enter: "ट्रॅकिंग भरा", dsp_courier: "कुरिअर", dsp_awb: "AWB / ट्रॅकिंग क्र.", dsp_move: "शिपमेंट पुढे नेणा",
+  dsp_order: "ऑर्डर", dsp_dealer: "डीलर", dsp_items: "आयटम", dsp_shipstat: "शिपमेंट स्थिति",
+  cat_submissions: "डीलर प्रस्ताव", cat_review: "तपासणी", cat_payload: "प्रस्ताव", cat_fits: "फिटमेंट",
+  cat_approve: "मंजूर करा आणि प्रकाशित करा", cat_pause: "लिस्टिंग थोडा", cat_restore: "लिस्टिंग पुनस्थापित करा",
+  cat_pause_reason: "कारण (डीलरला दिसते)", cat_sub_approved: "मंजूर — पार्ट ग्राहक शोध मध्ये लाइव आहे",
+  ret_case_t: "केस इतिहास", ret_msg: "ग्राहक आणि डीलरला संदेश", ret_send: "संदेश पाठवा", ret_need_finance: "फायनन्स लागीচ",
+  ord_ship_block: "डीलर शिपमेंट", ord_pay_actions: "पेमेंट कृती", ord_need_perm: "परवानगी नाही",
+});

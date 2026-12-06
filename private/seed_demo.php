@@ -34,6 +34,10 @@ foreach (['order_events', 'order_items', 'orders'] as $t) {
     if ($driver === 'mysql') { try { $pdo->exec("ALTER TABLE $t AUTO_INCREMENT = 1"); } catch (Throwable $e) {} }
 }
 $pdo->prepare("DELETE FROM users WHERE email LIKE '%@fixitdemo.local'")->execute();
+foreach (['order_shipments', 'catalogue_submissions', 'return_events', 'customer_vehicles', 'addresses'] as $t) {
+    try { $pdo->exec("DELETE FROM $t"); } catch (Throwable $e) { /* pre-v6 database */ }
+}
+try { $pdo->exec("DELETE FROM users WHERE email IN ('catalogue@fixitdrive.local','dispatch@fixitdrive.local','support@fixitdrive.local','finance@fixitdrive.local')"); } catch (Throwable $e) {}
 echo "[1] orders/events cleared, old demo customers removed\n";
 
 /* ---- reset stocks + coupon usage to seed.json baselines ---- */
@@ -614,6 +618,163 @@ foreach ($pdo->query('SELECT id FROM sellers') as $s)
 echo "[21] announcements: 3 active (customers/dealers/all), 1 archived\n";
 
 $pdo->commit();
-echo "DONE. Demo data ready — open /admin/ and sign in as the admin.\nDealer portal: /dealer/ — sign in with the dealer email from config.php.\n";
+
+/* ================= v6: staff, shipments, catalogue review, garage ================= */
+$pdo->beginTransaction();
+
+/* ---- staff accounts (owner is the seeded admin) ---- */
+try {
+    $pdo->prepare("UPDATE users SET staff_role = 'owner' WHERE email = ?")->execute([$GLOBALS['SH_CFG']['admin_email'] ?? 'admin@fixitdrive.local']);
+} catch (Throwable $e) {}
+$staff = [
+    ['Catalogue Team', 'catalogue@fixitdrive.local', 'catalogue'],
+    ['Dispatch Desk',  'dispatch@fixitdrive.local',  'dispatch'],
+    ['Support Desk',   'support@fixitdrive.local',   'support'],
+    ['Finance Desk',   'finance@fixitdrive.local',   'finance'],
+];
+$stSt = $pdo->prepare("INSERT INTO users (name, email, password_hash, role, staff_role, is_active, last_login, created_at) VALUES (?,?,?,'admin',?,1,?,?)");
+foreach ($staff as [$nm, $em, $role]) {
+    $stSt->execute([$nm, $em, password_hash('Staff@12345', PASSWORD_DEFAULT), $role,
+                    gmdate('Y-m-d H:i:s', time() - rand(1, 72) * 3600), gmdate('Y-m-d H:i:s', time() - 200 * 86400)]);
+}
+echo "[22] v6 staff: owner + catalogue/dispatch/support/finance (password Staff@12345)\n";
+
+/* ---- per-dealer shipments for every demo order ---- */
+$nShip = 0;
+$allOrders = $pdo->query('SELECT * FROM orders ORDER BY id')->fetchAll();
+$stSH = $pdo->prepare('INSERT INTO order_shipments (order_id, seller_id, seller_name, status, courier, tracking_no, dispatched_at, delivered_at, updated_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+foreach ($allOrders as $o) {
+    $itQ = $pdo->prepare('SELECT DISTINCT seller_id, seller_name FROM order_items WHERE order_id = ?');
+    $itQ->execute([$o['id']]);
+    $sellers = $itQ->fetchAll();
+    $i = 0;
+    foreach ($sellers as $sl) {
+        $st = 'awaiting';
+        $cr = null; $tk = null; $da = null; $dd = null;
+        if ($o['order_status'] === 'packed') $st = 'packed';
+        if (in_array($o['order_status'], ['shipped', 'delivered'], true)) $st = 'dispatched';
+        if ($o['order_status'] === 'delivered') $st = 'delivered';
+        if ($o['order_status'] === 'cancelled') $st = 'cancelled';
+        if (in_array($st, ['dispatched', 'delivered'], true)) {
+            if ($i === 0 && !empty($o['courier'])) { $cr = $o['courier']; $tk = $o['tracking_no']; }
+            else { $cr = $couriers[array_rand($couriers)]; $tk = strtoupper(substr($cr, 0, 2)) . rand(10000000, 99999999); }
+            $da = gmdate('Y-m-d H:i:s', strtotime((string)$o['created_at']) + 86400 * rand(1, 2));
+            if ($st === 'delivered') $dd = gmdate('Y-m-d H:i:s', strtotime($da) + 86400 * rand(1, 3));
+        }
+        $stSH->execute([$o['id'], $sl['seller_id'], $sl['seller_name'], $st, $cr, $tk, $da, $dd,
+                        'Dispatch Desk', $o['created_at'], gmdate('Y-m-d H:i:s')]);
+        $nShip++; $i++;
+    }
+}
+echo "[23] per-dealer shipments backfilled: $nShip\n";
+
+/* ---- deterministic TWO-DEALER order (dispatch demo) ---- */
+{
+    $two = [];
+    foreach ($offers as $of) { if (!isset($two[$of['seller_id']])) { $two[$of['seller_id']] = $of; if (count($two) === 2) break; } }
+    if (count($two) === 2) {
+        [$sa, $sb] = array_values($two);
+        $cust = $customers[0];
+        $when = time() - 2 * 86400;
+        $sub = (float)$sa['price'] + (float)$sb['price'];
+        $fee = $sub < (float)$store['shipping_free_above'] ? (float)$store['shipping_flat'] : 0.0;
+        $total = $sub + $fee;
+        $addr = ['name' => $cust['name'], 'phone' => $cust['phone'], 'pin' => '411001',
+                 'addr' => 'Flat 12, Shreeji Residency, MG Road', 'city' => 'Pune', 'state' => 'Maharashtra', 'landmark' => 'Near Bus Depot'];
+        $pdo->prepare('INSERT INTO orders (order_no, user_id, customer_name, phone, email, addr, vehicle, subtotal, discount, fee, remote_fee, total, coupon_code, payment_method, payment_status, order_status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute(['FDX-TWO-' . strtoupper(rand_token(3)), $cust['id'], $cust['name'], $cust['phone'], $cust['email'],
+                       json_encode($addr, JSON_UNESCAPED_UNICODE), 'Maruti Suzuki Swift 2019', $sub, 0, $fee, 0, $total, null,
+                       'razorpay', 'paid', 'packed', gmdate('Y-m-d H:i:s', $when), gmdate('Y-m-d H:i:s', $when + 5400)]);
+        $oid = (int)$pdo->lastInsertId();
+        foreach ([$sa, $sb] as $of)
+            $pdo->prepare('INSERT INTO order_items (order_id, part_id, part_name, oem, seller_id, seller_name, cond, price, qty) VALUES (?,?,?,?,?,?,?,?,?)')
+                ->execute([$oid, $of['part_id'], $of['name'], '', $of['seller_id'], $of['seller_id'], $of['cond'], (float)$of['price'], 1]);
+        foreach ([['placed', 'Order placed — paid online'], ['confirmed', 'Payment received online'], ['packed', 'Packed at warehouse']] as $k => [$stx, $ntx])
+            $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
+                ->execute([$oid, $stx, $ntx, gmdate('Y-m-d H:i:s', $when + $k * 1800)]);
+        $pdo->prepare('INSERT INTO order_shipments (order_id, seller_id, seller_name, status, courier, tracking_no, dispatched_at, updated_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+            ->execute([$oid, $sa['seller_id'], $sa['seller_id'], 'dispatched', 'Delhivery', 'DL' . rand(10000000, 99999999), gmdate('Y-m-d H:i:s', $when + 7200), 'Dispatch Desk', gmdate('Y-m-d H:i:s', $when), gmdate('Y-m-d H:i:s')]);
+        $pdo->prepare('INSERT INTO order_shipments (order_id, seller_id, seller_name, status, created_at, updated_at) VALUES (?,?,?,?,?,?)')
+            ->execute([$oid, $sb['seller_id'], $sb['seller_id'], 'awaiting', gmdate('Y-m-d H:i:s', $when), gmdate('Y-m-d H:i:s')]);
+        echo "[24] two-dealer demo order created (one dispatched, one awaiting)\n";
+    }
+}
+
+/* ---- customer garage + address book (cross-device account demo) ---- */
+$stV = $pdo->prepare('INSERT INTO customer_vehicles (user_id, make, model, year, fuel, variant, vin, plate, created_at) VALUES (?,?,?,?,?,?,?,?,?)');
+$demoVeh = [
+    ['Maruti Suzuki', 'Swift', 2019, 'Petrol', 'VXi', null, 'MH12 AB 1234'],
+    ['Hyundai', 'i20', 2021, 'Petrol', 'Asta(O)', null, 'MH14 CD 5678'],
+    ['Tata', 'Nexon', 2022, 'Diesel', 'XZ+', null, null],
+    ['Mahindra', 'XUV300', 2020, 'Diesel', 'W8(O)', null, 'MH15 EF 9012'],
+    ['Toyota', 'Innova', 2018, 'Diesel', 'Crysta GX', null, null],
+];
+foreach (array_slice($customers, 0, 5) as $i => $c)
+    $stV->execute([$c['id'], $demoVeh[$i][0], $demoVeh[$i][1], $demoVeh[$i][2], $demoVeh[$i][3], $demoVeh[$i][4], $demoVeh[$i][5], $demoVeh[$i][6], gmdate('Y-m-d H:i:s', time() - (30 - $i) * 86400)]);
+$stA2 = $pdo->prepare('INSERT INTO addresses (user_id, name, phone, pin, addr, city, state, landmark, is_default) VALUES (?,?,?,?,?,?,?,?,?)');
+$stA2->execute([$customers[0]['id'], $customers[0]['name'], $customers[0]['phone'], '411001', 'Flat 12, Shreeji Residency, MG Road', 'Pune', 'Maharashtra', 'Near Bus Depot', 1]);
+$stA2->execute([$customers[0]['id'], 'Aarav S (Office)', $customers[0]['phone'], '411045', 'Tower B, Panchshil TechPark, Baner', 'Pune', 'Maharashtra', 'Gate 2', 0]);
+$stA2->execute([$customers[1]['id'], $customers[1]['name'], $customers[1]['phone'], '400001', 'House 7, Shivaji Nagar', 'Mumbai', 'Maharashtra', null, 1]);
+echo "[25] customer garage (5 vehicles) + address book (3 saved addresses)\n";
+
+/* ---- catalogue submissions: 3 pending, 1 approved (live part), 1 rejected ---- */
+$stC = $pdo->prepare('INSERT INTO catalogue_submissions (seller_id, part_id, kind, payload, status, reason, reviewer, created_at, decided_at) VALUES (?,?,?,?,?,?,?,?,?)');
+$pending = [
+    ['s3', ['name' => 'Front Brake Pad Set — Bremsi Pro', 'brand' => 'Bremsi', 'cat' => 'brakes', 'oem' => 'BP-9090-XR', 'cond' => 'OES', 'price' => 1450, 'mrp' => 1899, 'stock' => 24, 'eta' => 3, 'wty' => '12 months', 'descr' => 'Low-dust ceramic compound front pad set for compact hatchbacks.', 'fits' => ['Maruti Suzuki|Swift', 'Maruti Suzuki|Baleno'], 'img' => 'P18']],
+    ['s1', ['name' => 'Cabin Air Filter — Activated Carbon', 'brand' => 'Mann-Filter', 'cat' => 'filters', 'oem' => 'CUK-2939-2', 'cond' => 'OEM', 'price' => 890, 'mrp' => 1150, 'stock' => 40, 'eta' => 2, 'wty' => '6 months', 'descr' => 'Activated-carbon cabin filter, blocks PM2.5 and odours.', 'fits' => ['Hyundai|i20', 'Hyundai|Creta'], 'img' => 'P45']],
+    ['s5', ['name' => 'Wiper Blade Pair 22in/18in — Graphite', 'brand' => 'Bosch', 'cat' => 'wipers', 'oem' => 'WBP-2218G', 'cond' => 'OES', 'price' => 640, 'mrp' => 899, 'stock' => 60, 'eta' => 2, 'wty' => '6 months', 'descr' => 'Graphite-coated silent wiper blades, all-weather natural rubber.', 'fits' => [], 'img' => 'P71']],
+];
+foreach ($pending as [$sid, $payload])
+    $stC->execute([$sid, null, 'new', json_encode($payload, JSON_UNESCAPED_UNICODE), 'pending', null, null, gmdate('Y-m-d H:i:s', time() - rand(2, 72) * 3600), null]);
+{
+    $ap = ['name' => 'Ignition Coil Pack — 3-Cyl', 'brand' => 'Denso', 'cat' => 'electrical', 'oem' => 'ICP-3C-2270', 'cond' => 'OEM', 'price' => 2350, 'mrp' => 2999, 'stock' => 12, 'eta' => 4, 'wty' => '12 months', 'descr' => 'OEM ignition coil for 3-cylinder turbo-petrol engines.', 'fits' => ['Tata|Nexon', 'Maruti Suzuki|Baleno'], 'img' => 'P52'];
+    $pdo->prepare('INSERT INTO parts (id, name, brand, oem, oes, cat, price, mrp, rating, rc, conds, warranty, descr, img, is_active, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)')
+        ->execute(['D' . strtoupper(rand_token(5)), $ap['name'], $ap['brand'], $ap['oem'], '[]', $ap['cat'], $ap['price'], $ap['mrp'], 4.5, 0, json_encode(['OEM']), $ap['wty'], $ap['descr'], $ap['img'], gmdate('Y-m-d H:i:s', time() - 5 * 86400)]);
+    $qP = $pdo->prepare('SELECT id FROM parts WHERE oem = ? ORDER BY id DESC LIMIT 1');
+    $qP->execute([$ap['oem']]);
+    $newPid = $qP->fetchColumn();
+    $pdo->prepare('INSERT INTO offers (part_id, seller_id, cond, price, stock, eta, wty) VALUES (?,?,?,?,?,?,?)')
+        ->execute([$newPid, 's3', 'OEM', $ap['price'], $ap['stock'], $ap['eta'], $ap['wty']]);
+    foreach ($ap['fits'] as $f) { [$b, $m] = explode('|', $f); $pdo->prepare('INSERT INTO fitment (part_id, brand, model) VALUES (?,?,?)')->execute([$newPid, $b, $m]); }
+    $stC->execute(['s3', $newPid, 'new', json_encode($ap, JSON_UNESCAPED_UNICODE), 'approved', null, 'Catalogue Team', gmdate('Y-m-d H:i:s', time() - 5 * 86400), gmdate('Y-m-d H:i:s', time() - 4 * 86400)]);
+}
+$stC->execute(['s7', null, 'new', json_encode(['name' => 'Engine Mount Bush Kit', 'brand' => 'PolyX', 'cat' => 'engine', 'oem' => 'EMK-4455', 'cond' => 'REFB', 'price' => 999, 'mrp' => 1400, 'stock' => 15, 'eta' => 5, 'wty' => '3 months', 'descr' => 'Polyurethane engine mount bush kit.', 'fits' => [], 'img' => 'P33'], JSON_UNESCAPED_UNICODE),
+               'rejected', 'OEM number does not match any catalogued vehicle application — please verify and resubmit with the correct part number.', 'Catalogue Team', gmdate('Y-m-d H:i:s', time() - 9 * 86400), gmdate('Y-m-d H:i:s', time() - 8 * 86400)]);
+echo "[26] catalogue submissions: 3 pending, 1 approved (live part), 1 rejected with reason\n";
+
+/* ---- one paused listing (pending fix by dealer) ---- */
+{
+    $pz = $pdo->query("SELECT o.id, o.part_id, o.seller_id FROM offers o JOIN parts p ON p.id = o.part_id WHERE p.is_active = 1 AND o.seller_id = 's5' LIMIT 1")->fetch();
+    if ($pz) {
+        $pdo->prepare('UPDATE offers SET paused = 1, pause_reason = ? WHERE id = ?')
+            ->execute(['Images do not match the listed part number — please upload correct photos and resubmit.', $pz['id']]);
+    }
+}
+echo "[27] one paused listing (image mismatch, dealer must fix)\n";
+
+/* ---- return case timelines (support desk demo) ---- */
+{
+    $stE2 = $pdo->prepare('INSERT INTO return_events (return_id, actor_kind, actor, kind, body, created_at) VALUES (?,?,?,?,?,?)');
+    foreach ($pdo->query('SELECT r.*, u.name AS uname FROM dealer_returns r LEFT JOIN users u ON u.id = r.user_id') as $r) {
+        $stE2->execute([$r['id'], 'customer', $r['uname'] ?: $r['customer_name'], 'status',
+                        ($r['kind'] === 'rto' ? 'RTO requested' : 'Return requested') . ' — ' . $r['reason'], $r['created_at']]);
+        if (in_array($r['status'], ['approved', 'received', 'refunded', 'rejected', 'closed'], true))
+            $stE2->execute([$r['id'], 'dealer', $r['seller_id'], 'status', 'Approved by dealer — send the part back', gmdate('Y-m-d H:i:s', strtotime((string)$r['created_at']) + 86400)]);
+        if (in_array($r['status'], ['received', 'refunded'], true))
+            $stE2->execute([$r['id'], 'dealer', $r['seller_id'], 'status', 'Part received by dealer', gmdate('Y-m-d H:i:s', strtotime((string)$r['created_at']) + 3 * 86400)]);
+        if ($r['status'] === 'refunded')
+            $stE2->execute([$r['id'], 'dealer', $r['seller_id'], 'status', 'Refund processed by dealer — ₹' . number_format((float)$r['refund'], 0), $r['resolved_at'] ?: gmdate('Y-m-d H:i:s', strtotime((string)$r['created_at']) + 4 * 86400)]);
+        if ($r['status'] === 'rejected')
+            $stE2->execute([$r['id'], 'dealer', $r['seller_id'], 'status', 'Rejected by dealer — outside return window', $r['resolved_at'] ?: gmdate('Y-m-d H:i:s', strtotime((string)$r['created_at']) + 2 * 86400)]);
+    }
+    $open = $pdo->query("SELECT r.id FROM dealer_returns r WHERE r.status IN ('requested','approved') ORDER BY r.id DESC LIMIT 1")->fetch();
+    if ($open) {
+        $stE2->execute([$open['id'], 'admin', 'Support Desk', 'message', 'Pickup arranged with the dealer for tomorrow 11:00\u201313:00. Please keep the part in its original packaging.', gmdate('Y-m-d H:i:s', time() - 26 * 3600)]);
+    }
+    echo "[28] return case timelines backfilled for all returns\n";
+}
+
+$pdo->commit();
+echo "DONE. Demo data ready — open /admin/ and sign in as the admin (or a staff account).\nDealer portal: /dealer/ — sign in with the dealer email from config.php.\n";
 
 echo $is_web ? '</pre>' : '';

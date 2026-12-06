@@ -290,6 +290,56 @@ re-run seed.php after uploading this version — the seeder self-upgrades).
 - **Storefront** — announcement banner strip, KYC-verified chip on dealer shops,
   suspended sellers disappear from buy-boxes.
 
+## What's new in v6 (staff, customer accounts, dispatch & catalogue ops)
+
+- **Database** — 4 new tables (`order_shipments`, `catalogue_submissions`,
+  `return_events`, `customer_vehicles`) and new columns (`users.staff_role`,
+  `users.last_login`, `offers.paused`, `offers.pause_reason`). `seed.php`
+  self-upgrades existing installs (v2 → v6); manual migration SQL at
+  `private/upgrade-v6.sql`. Existing orders are backfilled with per-dealer
+  shipment rows automatically on first read.
+- **Employees & permissions** — the owner creates staff accounts in Admin →
+  Team with one of four roles: **Catalogue**, **Dispatch**, **Support**,
+  **Finance**. The API enforces the matrix on every call: dispatch enters
+  courier/AWB and moves shipments; finance alone completes refunds and payouts
+  and can change payment status; support handles return cases and messages the
+  customer; catalogue reviews dealer submissions and can pause incorrect
+  listings. The sidebar and every action button are filtered to match. All
+  staff actions land in the activity log with the staff member's name.
+- **Admin order management** — find orders by order number, customer phone OR
+  tracking number. Every order opens as one card per dealer: that dealer's
+  items, payment status, courier, AWB and dispatch status separately, each with
+  its own tracking form. Moving shipments rolls the order forward (any
+  dispatched → shipped, all delivered → delivered + commission booking).
+- **Customer accounts** — mobile-OTP sign-in on the storefront with profile,
+  saved addresses (usable at checkout with one tap), saved vehicles (synced to
+  the account — the same data appears on any device you sign in from),
+  wishlist and order history. My Orders shows each dealer shipment with its own
+  parts, invoice (one tax invoice per dealer, with seller GSTIN + HSN), AWB and
+  tracking.
+- **Checkout & payment outcomes** — the selected dealer, condition, warranty,
+  price and delivery charge carry through to checkout. When Razorpay keys are
+  not configured, a simulated gateway demonstrates the outcomes: success
+  (order confirmed), failure (retry or switch to cash on delivery), cancelled
+  (order kept as pending, pay anytime) and gateway-unavailable messaging.
+  Disable the simulator with setting `pay_sim=0`.
+- **Returns & support** — customers pick the exact item and dealer, enter a
+  reason and follow the case from request to resolution on a shared timeline;
+  support staff see the same case file, can post messages visible to customer
+  and dealer, and refunds show to the customer only after finance completes
+  them in the backend.
+- **Catalogue review** — dealers propose NEW parts from the Listings screen;
+  the catalogue team verifies part numbers and fitment, approves (part goes
+  live in customer search immediately, with the dealer's offer) or rejects with
+  a reason the dealer must see. Incorrect existing listings can be paused (with
+  reason) — paused offers vanish from search and are refused at cart
+  validation.
+
+Demo staff accounts (created by `seed_demo.php`, change the passwords):
+`catalogue@fixitdrive.local`, `dispatch@fixitdrive.local`,
+`support@fixitdrive.local`, `finance@fixitdrive.local` — password
+`Staff@12345`. The owner remains `admin@fixitdrive.local`.
+
 ## Daily operations (Dealer portal v4)
 
 Sign in at `https://yourdomain.com/dealer/`. UI language: EN / हिंदी / मराठी.
