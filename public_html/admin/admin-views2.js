@@ -15,24 +15,28 @@ async function viewSellers() {
     <div class="tbl-wrap"><table><thead><tr>
       <th>ID</th><th>${esc(t("name"))}</th><th class="hide-sm">${esc(t("city"))}</th>
       <th>${esc(t("offers"))}</th><th>${esc(t("parts_cnt"))}</th><th>${esc(t("revenue"))}</th>
-      <th>${esc(t("rating"))}</th><th>${esc(t("plan"))}</th><th>${esc(t("verified"))}</th><th></th>
+      <th>${esc(t("rating"))}</th><th>${esc(t("plan"))}</th><th>KYC</th><th class="hide-sm">${esc(t("comm_rate"))}</th><th>${esc(t("verified"))}</th><th></th>
     </tr></thead><tbody>
     ${sellers.map(s => `<tr>
       <td class="mono">${esc(s.id)}</td>
-      <td><b>${esc(s.name)}</b><br><span class="hint">${esc(s.type || "")}</span></td>
+      <td><b>${esc(s.name)}</b>${+s.suspended ? ` <span class="pill cancelled">${esc(t("suspended"))}</span>` : ""}<br><span class="hint">${esc(s.type || "")}</span></td>
       <td class="hide-sm">${esc(s.city || "—")}</td>
       <td>${s.offers_count ?? 0}</td><td>${s.parts_count ?? 0}</td>
-      <td><b>${inr(s.revenue || 0)}</b></td>
+      <td><b>${inr(s.revenue || 0)}</b>${s.returns_open ? `<br><span class="pill warnp" title="${esc(t("todo_returns"))}">${s.returns_open} ${esc(t("nav_returns")).toLowerCase()}</span>` : ""}</td>
       <td>${(+s.rating).toFixed(1)}★</td>
       <td><select class="plSel" data-sid="${esc(s.id)}" style="width:auto;padding:5px 8px;font-size:12px">
         ${["free", "silver", "gold", "platinum"].map(pl => `<option ${((s.plan || "free") === pl) ? "selected" : ""}>${pl}</option>`).join("")}
       </select></td>
+      <td><button class="pill kyc_${esc(s.kyc_status || "pending")}" data-kyc="${esc(s.id)}" style="border:0;cursor:pointer">${esc(t("kyc_" + (s.kyc_status || "pending")))}</button></td>
+      <td class="hide-sm">${s.commission_pct != null ? `<b class="mono">${(+s.commission_pct).toFixed(1)}%</b>` : `<span class="hint mono">—</span>`}${s.ledger_due ? `<br><span class="hint">${inrK(s.ledger_due)}</span>` : ""}</td>
       <td>${+s.verified ? `<span class="pill on">${esc(t("verified"))}</span>` : `<span class="pill off">${esc(t("unverified"))}</span>`}</td>
       <td style="white-space:nowrap">
         <button class="btn ghost sm" data-vfy="${esc(s.id)}" data-cur="${+s.verified}">${+s.verified ? esc(t("unverify")) : esc(t("verify"))}</button>
         <button class="btn ghost sm" data-edit="${esc(s.id)}">${esc(t("update"))}</button>
+        <button class="btn ${+s.suspended ? "ok" : "bad"} sm" data-susp="${esc(s.id)}" data-cur="${+s.suspended}">${+s.suspended ? esc(t("unsuspend")) : esc(t("suspend"))}</button>
+        <button class="btn ghost sm" data-msg="${esc(s.id)}">${esc(t("msg_dealer"))}</button>
       </td>
-    </tr>`).join("") || `<tr><td colspan="10" class="hint">${esc(t("no_data"))}</td></tr>`}
+    </tr>`).join("") || `<tr><td colspan="12" class="hint">${esc(t("no_data"))}</td></tr>`}
     </tbody></table></div>
   </div>`;
   $$("[data-vfy]").forEach(b => b.addEventListener("click", async () => {
@@ -49,7 +53,86 @@ async function viewSellers() {
     const s = sellers.find(x => x.id === b.dataset.edit);
     if (s) sellerModal(s);
   }));
+  $$("[data-kyc]").forEach(b => b.addEventListener("click", () => {
+    const s = sellers.find(x => x.id === b.dataset.kyc);
+    if (s) kycModal(s);
+  }));
+  $$("[data-susp]").forEach(b => b.addEventListener("click", async () => {
+    if (!+b.dataset.cur && !(await confirmDlg(t("confirm_suspend")))) return;
+    try {
+      await api("/admin/seller_action", { method: "POST", body: JSON.stringify({ id: b.dataset.susp, action: +b.dataset.cur ? "activate" : "suspend" }) });
+      toast(t("updated")); viewSellers();
+    } catch (e) { terr(e); }
+  }));
+  $$("[data-msg]").forEach(b => b.addEventListener("click", () => {
+    const s = sellers.find(x => x.id === b.dataset.msg);
+    if (s) dealerMessageModal(s);
+  }));
   $("#sNew").onclick = () => sellerModal(null);
+}
+
+/* ---- v5: KYC review drawer ---- */
+function kycModal(s) {
+  const masked = v => v ? String(v).slice(0, -4).replace(/./g, "•") + String(v).slice(-4) : "—";
+  const okGstin = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]{3}$/.test(s.gstin || "");
+  const okPan = /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(s.pan || "");
+  const hasDocs = s.gstin || s.pan || s.bank_acct || s.upi_id;
+  const fmtRow = (label, val, ok) => `<div class="ev"><b>${esc(label)}</b> — <span class="mono">${esc(val)}</span>${ok === null || ok === undefined ? "" : ok
+    ? ` <span class="pill on">✓</span>` : ` <span class="pill cancelled">✕</span>`}</div>`;
+  modal(`
+  <h3>${esc(t("kyc_t"))} — ${esc(s.name)} <span class="pill kyc_${esc(s.kyc_status || "pending")}">${esc(t("kyc_" + (s.kyc_status || "pending")))}</span></h3>
+  <div class="mh">${esc(s.id)} · ${esc(s.city || "")} · ${esc(s.type || "")}</div>
+  ${hasDocs ? `
+  <div class="sec-t">${esc(t("sub_sellers"))}</div>
+  ${fmtRow(t("kyc_gstin"), s.gstin || "—", s.gstin ? okGstin : null)}
+  ${fmtRow(t("kyc_pan"), s.pan || "—", s.pan ? okPan : null)}
+  <div class="ev"><b>${esc(t("kyc_bank"))}</b> — ${esc(s.bank_name || "—")}</div>
+  <div class="ev"><b>${esc(t("kyc_acct"))}</b> — <span class="mono">${esc(masked(s.bank_acct))}</span> ${s.bank_ifsc ? `(${esc(s.bank_ifsc)})` : ""}</div>
+  <div class="ev"><b>${esc(t("kyc_upi"))}</b> — ${esc(s.upi_id || "—")}</div>
+  ${s.kyc_note ? `<div class="ev"><b>${esc(t("kyc_note"))}</b> — ${esc(s.kyc_note)}</div>` : ""}
+  ` : `<div class="hint" style="margin:10px 0">${esc(t("kyc_no_docs"))}</div>`}
+  <p class="hint" style="margin:10px 0">${esc(t("kyc_hint"))}</p>
+  <label><span>${esc(t("kyc_note"))}</span><input id="kycNote" placeholder="${esc(t("kyc_note"))}…"></label>
+  <div class="err" id="kycErr"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+    <button class="btn ghost" id="kycClose">${esc(t("close"))}</button>
+    <button class="btn bad sm" id="kycPend">${esc(t("kyc_repend"))}</button>
+    <button class="btn bad sm" id="kycReject">${esc(t("kyc_reject"))}</button>
+    <button class="btn ok" id="kycVerify">${esc(t("kyc_verify"))}</button>
+  </div>`, () => {
+    $("#kycClose").onclick = () => closeModal();
+    const send = async status => {
+      try {
+        await api("/admin/seller_kyc", { method: "POST", body: JSON.stringify({ id: s.id, status, note: $("#kycNote").value.trim() }) });
+        toast(t("updated")); closeModal(); viewSellers();
+      } catch (e) { $("#kycErr").textContent = e.message; }
+    };
+    $("#kycVerify").onclick = () => send("verified");
+    $("#kycReject").onclick = () => send("rejected");
+    $("#kycPend").onclick = () => send("pending");
+  }, true);
+}
+
+/* ---- v5: message a dealer ---- */
+function dealerMessageModal(s) {
+  modal(`
+  <h3>${esc(t("msg_dealer"))} — ${esc(s.name)}</h3>
+  <div class="mh">${esc(s.id)} · ${esc(s.email || "—")}</div>
+  <label><span>${esc(t("msg_title"))} *</span><input id="dmTitle" placeholder="${esc(t("msg_title"))}…"></label>
+  <label><span>${esc(t("msg_body"))} *</span><textarea id="dmBody" rows="4" placeholder="${esc(t("msg_body"))}…"></textarea></label>
+  <div class="err" id="dmErr"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button class="btn ghost" id="dmCancel">${esc(t("close"))}</button>
+    <button class="btn" id="dmSend">${esc(t("an_broadcast"))}</button>
+  </div>`, () => {
+    $("#dmCancel").onclick = () => closeModal();
+    $("#dmSend").onclick = async () => {
+      try {
+        await api("/admin/dealer_message", { method: "POST", body: JSON.stringify({ id: s.id, title: $("#dmTitle").value.trim(), body: $("#dmBody").value.trim() }) });
+        toast(t("msg_sent")); closeModal();
+      } catch (e) { $("#dmErr").textContent = e.message; }
+    };
+  });
 }
 async function sellerModal(s) {
   const isNew = !s;
@@ -71,7 +154,10 @@ async function sellerModal(s) {
     <label><span>${esc(t("since"))}</span><input id="smSince" type="number" value="${esc(s.since_year ?? "")}"></label>
   </div>
   <label><span>${esc(t("spec"))}</span><input id="smSpec" value="${esc(s.spec || "")}"></label>
-  <label class="chk"><input type="checkbox" id="smVfy" ${+s.verified ? "checked" : ""} style="width:auto;accent-color:var(--acc)"> ${esc(t("verified"))}</label>
+  <div class="grid2">
+    <label><span>${esc(t("verified"))}</span><label class="chk" style="margin:0"><input type="checkbox" id="smVfy" ${+s.verified ? "checked" : ""} style="width:auto;accent-color:var(--acc)"> ${esc(t("verified"))}</label></label>
+    <label><span>${esc(t("comm_rate"))}</span><input id="smComm" type="number" step="0.1" min="0" max="50" value="${s.commission_pct != null ? esc(s.commission_pct) : ""}" placeholder="${esc(t("comm_rate_ph"))}"></label>
+  </div>
   <div class="err" id="smErr"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end">
     <button class="btn ghost" id="smCancel">${esc(t("close"))}</button>
@@ -89,6 +175,9 @@ async function sellerModal(s) {
       if (!body.name) { $("#smErr").textContent = t("required_fields"); return; }
       try {
         await api("/admin/sellers", { method: "POST", body: JSON.stringify(body) });
+        /* v5: commission override goes through its own endpoint */
+        const commRaw = $("#smComm") ? $("#smComm").value.trim() : "";
+        await api("/admin/seller_action", { method: "POST", body: JSON.stringify({ id: body.id, action: "commission", commission_pct: commRaw === "" ? null : +commRaw }) });
         toast(t("saved")); closeModal(); SELLERS_CACHE = null; viewSellers();
       } catch (e) { $("#smErr").textContent = e.message; }
     };
@@ -291,6 +380,16 @@ async function viewSettings() {
       <label><span>${esc(t("s_email"))}</span><input id="seEmail" value="${esc(settings.support_email || "")}"></label>
     </div>
     <label><span>${esc(t("s_notice"))}</span><textarea id="seNotice" rows="2">${esc(settings.store_notice || "")}</textarea></label>
+    <div class="grp-h">${esc(t("s_econ_hint"))}</div>
+    <div class="grid2">
+      <label><span>${esc(t("s_commission"))}</span><input id="seCommission" type="number" step="0.1" min="0" max="50" value="${esc(settings.commission_pct ?? "")}"></label>
+      <label><span>${esc(t("s_gateway"))}</span><input id="seGateway" type="number" step="0.1" min="0" max="10" value="${esc(settings.gateway_fee_pct ?? "")}"></label>
+    </div>
+    <div class="grid3">
+      <label><span>${esc(t("s_cod_flag"))}</span><input id="seCodFlag" type="number" min="0" value="${esc(settings.cod_flag_above ?? "")}"></label>
+      <label><span>${esc(t("s_velocity"))}</span><input id="seVelocity" type="number" min="1" max="50" value="${esc(settings.velocity_orders ?? "")}"></label>
+      <label><span>${esc(t("s_gouge"))}</span><input id="seGouge" type="number" step="0.1" min="1.1" max="10" value="${esc(settings.gouge_multiple ?? "")}"></label>
+    </div>
     <div class="err" id="seErr"></div>
     <button class="btn" id="seSave">${esc(t("save"))}</button>
   </div>`;
@@ -301,6 +400,9 @@ async function viewSettings() {
         bulky_fee: $("#seBulky").value, remote_fee: $("#seRemote").value,
         cod_enabled: $("#seCod").value, support_phone: $("#sePhone").value,
         support_email: $("#seEmail").value, store_notice: $("#seNotice").value,
+        commission_pct: $("#seCommission").value, gateway_fee_pct: $("#seGateway").value,
+        cod_flag_above: $("#seCodFlag").value, velocity_orders: $("#seVelocity").value,
+        gouge_multiple: $("#seGouge").value,
       }) });
       toast(t("settings_saved"));
     } catch (e) { $("#seErr").textContent = e.message; }

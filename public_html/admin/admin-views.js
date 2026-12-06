@@ -3,59 +3,86 @@
 
 /* =================== DASHBOARD =================== */
 let DASH_DAYS = 30;
+let DASH_RANGE = null;   /* {from, to} custom range */
 async function viewDash() {
+  const qs = DASH_RANGE ? `?from=${DASH_RANGE.from}&to=${DASH_RANGE.to}` : `?days=` + DASH_DAYS;
   const [statsJ, serJ] = await Promise.all([
     api("/admin/stats"),
-    api("/admin/series?days=" + DASH_DAYS),
+    api("/admin/series" + qs),
   ]);
   const s = statsJ.stats, ser = serJ.series || [];
-  TODO_COUNTS = s.todo || {};
+  const fin = s.finance || {}, gov = s.governance || {};
+  TODO_COUNTS = Object.assign({}, s.todo || {});
+  TODO_COUNTS.returns_open = gov.returns_open || 0;
+  TODO_COUNTS.risk_open = gov.risk_open || 0;
+  TODO_COUNTS.kyc_pending = gov.kyc_pending || 0;
+  TODO_COUNTS.flagged_content = (gov.reviews_flagged || 0) + (gov.qa_flagged || 0) + (gov.offers_flagged || 0);
   renderSidebar();
 
-  /* period sums + delta vs previous half */
+  /* period sums + delta vs previous equal-length period (v5: server-provided cmp) */
   const sum = arr => arr.reduce((a, x) => a + x, 0);
-  const rev = ser.map(x => x.revenue), ords = ser.map(x => x.orders);
-  const half = Math.max(1, Math.floor(ser.length / 2));
-  const revNow = sum(rev), ordsNow = sum(ords);
-  const revPrev = sum(rev.slice(0, half)), ordsPrev = sum(ords.slice(0, half));
+  const rev = ser.map(x => x.revenue), ords = ser.map(x => x.orders), comm = ser.map(x => x.commission || 0);
+  const revNow = sum(rev), ordsNow = sum(ords), commNow = sum(comm);
+  const cmp = serJ.cmp || {};
   const dPct = (now, prev) => prev > 0 ? Math.round((now - prev) / prev * 100) : (now > 0 ? 100 : 0);
-  const revD = dPct(revNow, revPrev), ordD = dPct(ordsNow, ordsPrev);
+  const revD = dPct(revNow, cmp.revenue || 0), ordD = dPct(ordsNow, cmp.orders || 0), commD = dPct(commNow, cmp.commission || 0);
   const aov = ordsNow > 0 ? revNow / ordsNow : 0;
   const delta = d => d > 0 ? `<span class="d up">▲ ${d}%</span>` : d < 0 ? `<span class="d down">▼ ${Math.abs(d)}%</span>` : `<span class="d flat">—</span>`;
+  const perLbl = DASH_RANGE ? `${DASH_RANGE.from} → ${DASH_RANGE.to}` : t("kpi_" + DASH_DAYS);
 
   const td = s.todo || {};
+  const govTiles = [
+    { n: gov.kyc_pending, l: t("todo_kyc"), go: "sellers", hot: false },
+    { n: gov.returns_open, l: t("todo_returns"), go: "returns", hot: false },
+    { n: gov.risk_open, l: t("todo_risk"), go: "risk", hot: (gov.risk_high || 0) > 0 },
+    { n: TODO_COUNTS.flagged_content, l: t("todo_flags"), go: "moderation", hot: false },
+  ];
   $("#main").innerHTML = `
-  <div class="toolbar" style="margin-bottom:0">
+  <div class="toolbar" style="margin-bottom:0;flex-wrap:wrap">
+    <input type="date" id="dashFrom" value="${DASH_RANGE ? DASH_RANGE.from : ""}" style="width:auto" title="${esc(t("from"))}">
+    <span class="hint">→</span>
+    <input type="date" id="dashTo" value="${DASH_RANGE ? DASH_RANGE.to : ""}" style="width:auto" title="${esc(t("to"))}">
+    <button class="btn ghost sm" id="dashGo">${esc(t("apply_range"))}</button>
     <div class="sp"></div>
     <div class="seg" style="display:flex;gap:0">
-      ${[7, 30, 90].map(d => `<button class="btn ghost sm ${DASH_DAYS === d ? "onper" : ""}" data-d="${d}" style="${DASH_DAYS === d ? "border-color:var(--acc);color:var(--acc-d)" : ""}">${esc(t("kpi_" + d))}</button>`).join("")}
+      ${[7, 30, 90].map(d => `<button class="btn ghost sm ${!DASH_RANGE && DASH_DAYS === d ? "onper" : ""}" data-d="${d}" style="${!DASH_RANGE && DASH_DAYS === d ? "border-color:var(--acc);color:var(--acc-d)" : ""}">${esc(t("kpi_" + d))}</button>`).join("")}
     </div>
   </div>
   <div class="kpis" style="margin-top:12px">
-    <div class="card kpi"><div class="k">${esc(t("kpi_rev"))} · ${esc(t("kpi_" + DASH_DAYS))}</div><div class="v ok">${inrK(revNow)}</div>${delta(revD)}</div>
-    <div class="card kpi"><div class="k">${esc(t("kpi_orders"))} · ${esc(t("kpi_" + DASH_DAYS))}</div><div class="v">${ordsNow}</div>${delta(ordD)}</div>
+    <div class="card kpi"><div class="k">${esc(t("kpi_rev"))} · ${esc(perLbl)}</div><div class="v ok">${inrK(revNow)}</div>${delta(revD)}</div>
+    <div class="card kpi"><div class="k">${esc(t("kpi_orders"))} · ${esc(perLbl)}</div><div class="v">${ordsNow}</div>${delta(ordD)}</div>
     <div class="card kpi"><div class="k">${esc(t("kpi_aov"))}</div><div class="v acc">${inr(aov)}</div></div>
     <div class="card kpi"><div class="k">${esc(t("kpi_newcust"))}</div><div class="v">${s.new_customers7 ?? 0}</div></div>
     <div class="card kpi"><div class="k">${esc(t("kpi_cod"))}</div><div class="v">${inr(s.revenue_cod)}</div></div>
     <div class="card kpi"><div class="k">${esc(t("kpi_oos"))}</div><div class="v ${s.parts_out_of_stock ? "bad" : ""}">${s.parts_out_of_stock}</div></div>
   </div>
 
+  <div class="kpis">
+    <div class="card kpi"><div class="k">${esc(t("kpi_comm"))} · ${esc(perLbl)}</div><div class="v acc">${inrK(commNow)}</div>${delta(commD)}</div>
+    <div class="card kpi"><div class="k">${esc(t("kpi_take"))}</div><div class="v">${(fin.take_rate ?? 0).toFixed(1)}%</div><div class="d flat">${esc(t("all_time"))}</div></div>
+    <div class="card kpi"><div class="k">${esc(t("kpi_due"))}</div><div class="v">${inrK(fin.seller_due_eligible ?? 0)}</div><div class="d flat">T+7 · ${inrK(fin.seller_due ?? 0)}</div></div>
+    <div class="card kpi"><div class="k">${esc(t("kpi_gmv"))}</div><div class="v">${inrK(fin.gmv_delivered ?? 0)}</div><div class="d flat">${inrK(fin.commission_paid ?? 0)} ${esc(t("fin_paid")).toLowerCase()}</div></div>
+    <div class="card kpi"><div class="k">${esc(t("kpi_payouts"))}</div><div class="v">${inrK(fin.payouts_processing ?? 0)}</div><div class="d flat">→ ${esc(t("nav_finance"))}</div></div>
+  </div>
+
   <div class="card panel">
-    <h2>${esc(t("chart_rev"))} · ${esc(t("chart_orders"))}</h2>
-    ${svgChart(ser)}
+    <h2>${esc(t("chart_rev"))} · ${esc(t("chart_orders"))} · ${esc(t("kpi_comm"))}</h2>
+    ${svgChart(ser, ser.map(x => x.commission || 0))}
   </div>
 
   <div class="card panel">
     <h2>${esc(t("todo"))}</h2>
-    ${td.placed + td.cod_pending + td.oos_hint === 0 && !td.out_of_stock && !td.low_stock && !td.coupons_expiring
-      ? `<div class="hint">${esc(t("todo_none"))}</div>` : `
     <div class="todo-grid">
       <div class="card todo ${td.placed ? "hot" : ""}" data-go="orders" data-f="status:placed"><div class="n">${td.placed ?? 0}</div><div class="l">${esc(t("todo_confirm"))}</div></div>
       <div class="card todo ${td.cod_pending ? "hot" : ""}" data-go="orders" data-f="pay_status:pending"><div class="n">${td.cod_pending ?? 0}</div><div class="l">${esc(t("todo_cod"))}</div></div>
+      <div class="card todo ${govTiles[0].n ? "mid" : ""}" data-go="sellers"><div class="n">${govTiles[0].n}</div><div class="l">${esc(govTiles[0].l)}</div></div>
+      <div class="card todo ${govTiles[1].n ? "mid" : ""}" data-go="returns"><div class="n">${govTiles[1].n}</div><div class="l">${esc(govTiles[1].l)}</div></div>
+      <div class="card todo ${govTiles[2].n ? "hot" : ""}" data-go="risk"><div class="n">${govTiles[2].n}</div><div class="l">${esc(govTiles[2].l)}</div></div>
+      <div class="card todo ${govTiles[3].n ? "mid" : ""}" data-go="moderation"><div class="n">${govTiles[3].n}</div><div class="l">${esc(govTiles[3].l)}</div></div>
       <div class="card todo ${td.out_of_stock ? "mid" : ""}" data-go="products" data-f="active:1"><div class="n">${td.out_of_stock ?? 0}</div><div class="l">${esc(t("todo_oos"))}</div></div>
       <div class="card todo ${td.low_stock ? "mid" : ""}" data-go="dash"><div class="n">${td.low_stock ?? 0}</div><div class="l">${esc(t("todo_low"))}</div></div>
       <div class="card todo ${td.coupons_expiring ? "cool" : ""}" data-go="coupons"><div class="n">${td.coupons_expiring ?? 0}</div><div class="l">${esc(t("todo_exp"))}</div></div>
-    </div>`}
+    </div>
   </div>
 
   <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:16px;align-items:start" id="dashCols">
@@ -76,19 +103,34 @@ async function viewDash() {
     </div>
     <div>
       <div class="card panel">
+        <h2>${esc(t("top_sellers"))}</h2>
+        <div class="tbl-wrap"><table style="min-width:0"><thead><tr><th>${esc(t("sellers_t"))}</th><th>${esc(t("nav_orders"))}</th><th>GMV</th><th>KYC</th></tr></thead><tbody>
+          ${(serJ.top_sellers || []).map(x => `<tr>
+            <td><b>${esc(x.name)}</b><br><span class="mono hint">${esc(x.id)} · ${esc(x.city || "")}</span></td>
+            <td>${x.orders}</td><td><b>${inrK(x.gmv)}</b></td>
+            <td><span class="pill kyc_${esc(x.kyc_status || "pending")}">${esc(t("kyc_" + (x.kyc_status || "pending")))}</span></td>
+          </tr>`).join("") || `<tr><td colspan="4" class="hint">${esc(t("no_data"))}</td></tr>`}
+        </tbody></table></div>
+      </div>
+      <div class="card panel">
         <h2>${esc(t("cat_mix"))}</h2>
         ${catMixHtml(serJ.cat_mix || [])}
       </div>
       <div class="card panel">
         <h2>${esc(t("top_parts"))}</h2>
-        <div class="tbl-wrap"><table><thead><tr><th>${esc(t("part"))}</th><th>${esc(t("sold"))}</th><th>${esc(t("revenue"))}</th></tr></thead><tbody>
+        <div class="tbl-wrap"><table style="min-width:0"><thead><tr><th>${esc(t("part"))}</th><th>${esc(t("sold"))}</th><th>${esc(t("revenue"))}</th></tr></thead><tbody>
           ${(serJ.top_parts || []).map(p => `<tr><td>${esc(p.part_name)}<br><span class="mono hint">${esc(p.part_id)}</span></td><td>${p.sold}</td><td><b>${inr(p.revenue)}</b></td></tr>`).join("") || `<tr><td colspan="3" class="hint">${esc(t("no_data"))}</td></tr>`}
         </tbody></table></div>
       </div>
     </div>
   </div>`;
 
-  $$("[data-d]").forEach(b => b.addEventListener("click", () => { DASH_DAYS = +b.dataset.d; viewDash(); }));
+  $$("[data-d]").forEach(b => b.addEventListener("click", () => { DASH_DAYS = +b.dataset.d; DASH_RANGE = null; viewDash(); }));
+  $("#dashGo").onclick = () => {
+    const f = $("#dashFrom").value, to = $("#dashTo").value;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(f) && /^\d{4}-\d{2}-\d{2}$/.test(to)) { DASH_RANGE = { from: f, to }; viewDash(); }
+    else toast(t("error_occurred") + "date", "bad");
+  };
   $$(".ordrow").forEach(r => r.addEventListener("click", () => openOrderModal(r.dataset.no)));
   $$("[data-go]").forEach(el => el.addEventListener("click", () => {
     const f = el.dataset.f || "";
@@ -98,24 +140,29 @@ async function viewDash() {
   }));
 }
 
-/* --- SVG chart: revenue line/area + order bars --- */
-function svgChart(series) {
+/* --- SVG chart: revenue line/area + order bars + optional commission line --- */
+function svgChart(series, commSeries) {
   if (!series.length) return `<div class="hint">${esc(t("no_data"))}</div>`;
   const W = 720, H = 240, P = { l: 46, r: 40, t: 14, b: 26 };
+  const hasC = Array.isArray(commSeries) && commSeries.some(v => v > 0);
   const maxR = Math.max(...series.map(x => x.revenue), 1);
+  const maxC = hasC ? Math.max(...commSeries, 1) : 1;
   const maxO = Math.max(...series.map(x => x.orders), 1);
   const iw = W - P.l - P.r, ih = H - P.t - P.b;
   const n = series.length;
   const x = i => P.l + (n === 1 ? iw / 2 : (i * iw) / (n - 1));
   const yR = v => P.t + ih - (v / maxR) * ih;
+  const yC = v => P.t + ih - (v / maxC) * (ih - 8);
   const bw = Math.max(2, (iw / n) * 0.34);
-  let bars = "", pts = [], area;
+  let bars = "", pts = [], cpts = [], area;
   series.forEach((d, i) => {
     const h = (d.orders / maxO) * ih;
     bars += `<rect x="${(x(i) - bw / 2).toFixed(1)}" y="${(P.t + ih - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="rgba(46,111,219,.28)"/>`;
     pts.push([x(i), yR(d.revenue)]);
+    if (hasC) cpts.push([x(i), yC(commSeries[i])]);
   });
   const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+  const cline = hasC ? cpts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ") : "";
   area = line + ` L ${pts[pts.length - 1][0].toFixed(1)},${(P.t + ih).toFixed(1)} L ${pts[0][0].toFixed(1)},${(P.t + ih).toFixed(1)} Z`;
   const gridY = [0, .25, .5, .75, 1].map(f => {
     const yy = P.t + ih - f * ih;
@@ -126,11 +173,13 @@ function svgChart(series) {
   return `<div class="legend">
       <span><i style="background:var(--acc)"></i>${esc(t("chart_rev"))}</span>
       <span><i style="background:rgba(46,111,219,.45)"></i>${esc(t("chart_orders"))}</span>
+      ${hasC ? `<span><i style="background:#18A957"></i>${esc(t("kpi_comm"))}</span>` : ""}
     </div>
     <div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" preserveAspectRatio="none">
       ${gridY}${bars}
       <path d="${area}" fill="rgba(255,107,26,.10)"/>
       <path d="${line}" fill="none" stroke="var(--acc)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+      ${hasC ? `<path d="${cline}" fill="none" stroke="#18A957" stroke-width="1.8" stroke-dasharray="5 4" stroke-linejoin="round"/>` : ""}
       ${pts.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.4" fill="#fff" stroke="var(--acc)" stroke-width="1.6"/>`).join("")}
       ${xLbl}
     </svg></div>`;

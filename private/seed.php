@@ -166,6 +166,88 @@ $sqlite_ddl = [
 foreach (($driver === 'mysql' ? $mysql_ddl : $sqlite_ddl) as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
 echo "[1d] v4 dealer suite ensured (business fields, returns, reviews, Q&A, notifications, promos)\n";
 
+/* ---- self-upgrade: v5 admin ops console (idempotent, best effort) ---- */
+$up5_cols = $driver === 'mysql' ? [
+    'ALTER TABLE sellers ADD COLUMN kyc_status VARCHAR(12) NOT NULL DEFAULT \'pending\'',
+    'ALTER TABLE sellers ADD COLUMN kyc_note VARCHAR(255) NULL',
+    'ALTER TABLE sellers ADD COLUMN commission_pct DOUBLE NULL',
+    'ALTER TABLE sellers ADD COLUMN suspended INT NOT NULL DEFAULT 0',
+    'ALTER TABLE part_reviews ADD COLUMN flagged INT NOT NULL DEFAULT 0',
+    'ALTER TABLE part_reviews ADD COLUMN flag_reason VARCHAR(255) NULL',
+    'ALTER TABLE part_qa ADD COLUMN flagged INT NOT NULL DEFAULT 0',
+    'ALTER TABLE part_qa ADD COLUMN flag_reason VARCHAR(255) NULL',
+    'ALTER TABLE offers ADD COLUMN flagged INT NOT NULL DEFAULT 0',
+    'ALTER TABLE offers ADD COLUMN flag_reason VARCHAR(255) NULL',
+] : [
+    'ALTER TABLE sellers ADD COLUMN kyc_status TEXT NOT NULL DEFAULT \'pending\'',
+    'ALTER TABLE sellers ADD COLUMN kyc_note TEXT',
+    'ALTER TABLE sellers ADD COLUMN commission_pct REAL',
+    'ALTER TABLE sellers ADD COLUMN suspended INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE part_reviews ADD COLUMN flagged INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE part_reviews ADD COLUMN flag_reason TEXT',
+    'ALTER TABLE part_qa ADD COLUMN flagged INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE part_qa ADD COLUMN flag_reason TEXT',
+    'ALTER TABLE offers ADD COLUMN flagged INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE offers ADD COLUMN flag_reason TEXT',
+];
+foreach ($up5_cols as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
+
+/* v5 tables (dual-driver DDL) */
+$v5_mysql = [
+ 'CREATE TABLE IF NOT EXISTS commission_ledger (
+  id INT AUTO_INCREMENT PRIMARY KEY, seller_id VARCHAR(20) NOT NULL, order_id INT NOT NULL, order_no VARCHAR(40) NULL,
+  kind VARCHAR(10) NOT NULL DEFAULT \'order\', gross DOUBLE NOT NULL DEFAULT 0, rate DOUBLE NOT NULL DEFAULT 0,
+  commission DOUBLE NOT NULL DEFAULT 0, gateway DOUBLE NOT NULL DEFAULT 0, tcs DOUBLE NOT NULL DEFAULT 0,
+  net DOUBLE NOT NULL DEFAULT 0, status VARCHAR(10) NOT NULL DEFAULT \'accrued\', payout_id INT NULL,
+  note VARCHAR(255) NULL, created_at DATETIME NULL, paid_at DATETIME NULL,
+  KEY idx_cl_seller (seller_id, status), KEY idx_cl_order (order_id), KEY idx_cl_payout (payout_id))',
+ 'CREATE TABLE IF NOT EXISTS payouts (
+  id INT AUTO_INCREMENT PRIMARY KEY, payout_no VARCHAR(40) NOT NULL, seller_id VARCHAR(20) NOT NULL,
+  items INT NOT NULL DEFAULT 0, gross DOUBLE NOT NULL DEFAULT 0, commission DOUBLE NOT NULL DEFAULT 0,
+  gateway DOUBLE NOT NULL DEFAULT 0, tcs DOUBLE NOT NULL DEFAULT 0, net DOUBLE NOT NULL DEFAULT 0,
+  utr VARCHAR(40) NULL, status VARCHAR(12) NOT NULL DEFAULT \'processing\', note VARCHAR(255) NULL,
+  created_by VARCHAR(150) NULL, created_at DATETIME NULL, paid_at DATETIME NULL, KEY idx_po_seller (seller_id, status))',
+ 'CREATE TABLE IF NOT EXISTS risk_flags (
+  id INT AUTO_INCREMENT PRIMARY KEY, kind VARCHAR(10) NOT NULL, entity_id VARCHAR(40) NOT NULL,
+  seller_id VARCHAR(20) NULL, reason VARCHAR(255) NOT NULL, severity VARCHAR(8) NOT NULL DEFAULT \'medium\',
+  status VARCHAR(10) NOT NULL DEFAULT \'open\', note VARCHAR(255) NULL, created_by VARCHAR(150) NULL,
+  created_at DATETIME NULL, resolved_at DATETIME NULL, KEY idx_rf_status (status, severity), KEY idx_rf_entity (kind, entity_id))',
+ 'CREATE TABLE IF NOT EXISTS announcements (
+  id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(180) NOT NULL, body TEXT NOT NULL,
+  audience VARCHAR(10) NOT NULL DEFAULT \'all\', active INT NOT NULL DEFAULT 1, created_by VARCHAR(150) NULL,
+  created_at DATETIME NULL, expires_at DATETIME NULL, KEY idx_an_active (active, audience))',
+];
+$v5_sqlite = [
+ 'CREATE TABLE IF NOT EXISTS commission_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, seller_id TEXT NOT NULL, order_id INTEGER NOT NULL, order_no TEXT,
+  kind TEXT NOT NULL DEFAULT \'order\', gross REAL NOT NULL DEFAULT 0, rate REAL NOT NULL DEFAULT 0,
+  commission REAL NOT NULL DEFAULT 0, gateway REAL NOT NULL DEFAULT 0, tcs REAL NOT NULL DEFAULT 0,
+  net REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT \'accrued\', payout_id INTEGER,
+  note TEXT, created_at TEXT, paid_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_cl_seller ON commission_ledger(seller_id, status)',
+ 'CREATE INDEX IF NOT EXISTS idx_cl_order ON commission_ledger(order_id)',
+ 'CREATE INDEX IF NOT EXISTS idx_cl_payout ON commission_ledger(payout_id)',
+ 'CREATE TABLE IF NOT EXISTS payouts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, payout_no TEXT NOT NULL, seller_id TEXT NOT NULL,
+  items INTEGER NOT NULL DEFAULT 0, gross REAL NOT NULL DEFAULT 0, commission REAL NOT NULL DEFAULT 0,
+  gateway REAL NOT NULL DEFAULT 0, tcs REAL NOT NULL DEFAULT 0, net REAL NOT NULL DEFAULT 0,
+  utr TEXT, status TEXT NOT NULL DEFAULT \'processing\', note TEXT, created_by TEXT, created_at TEXT, paid_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_po_seller ON payouts(seller_id, status)',
+ 'CREATE TABLE IF NOT EXISTS risk_flags (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, entity_id TEXT NOT NULL, seller_id TEXT,
+  reason TEXT NOT NULL, severity TEXT NOT NULL DEFAULT \'medium\', status TEXT NOT NULL DEFAULT \'open\',
+  note TEXT, created_by TEXT, created_at TEXT, resolved_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_rf_status ON risk_flags(status, severity)',
+ 'CREATE INDEX IF NOT EXISTS idx_rf_entity ON risk_flags(kind, entity_id)',
+ 'CREATE TABLE IF NOT EXISTS announcements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL,
+  audience TEXT NOT NULL DEFAULT \'all\', active INTEGER NOT NULL DEFAULT 1, created_by TEXT,
+  created_at TEXT, expires_at TEXT)',
+ 'CREATE INDEX IF NOT EXISTS idx_an_active ON announcements(active, audience)',
+];
+foreach (($driver === 'mysql' ? $v5_mysql : $v5_sqlite) as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
+echo "[1e] v5 admin ops ensured (KYC/commission/suspension, moderation flags, ledger, payouts, risk, announcements)\n";
+
 $seedFile = __DIR__ . '/seed.json';
 if (!is_file($seedFile)) { echo "ERROR: seed.json not found\n"; exit(1); }
 $seed = json_decode(file_get_contents($seedFile), true);

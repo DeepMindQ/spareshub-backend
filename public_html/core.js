@@ -37,6 +37,7 @@ function t(k) {
 }
 function applyI18n() {
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-aria]").forEach(el => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
   /* mobile: the full header search placeholder overflows the narrow input —
      use a short variant (search_ph_m) on small screens */
   const mobPh = window.matchMedia && window.matchMedia("(max-width: 560px)").matches;

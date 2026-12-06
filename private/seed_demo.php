@@ -402,6 +402,11 @@ if ($needMore > 0) {
                         gmdate('Y-m-d H:i:s', $when2), gmdate('Y-m-d H:i:s', $when2)]);
         $rid = (int)$pdo->lastInsertId();
         $stI2->execute([$rid, $po['part_id'], $po['name'], '', 's3', 'Pune Genuine Parts Co.', $po['cond'], (float)$po['price'], 1]);
+        /* full event chain so the admin timeline is never empty on these orders */
+        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
+            ->execute([$rid, 'placed', 'Order placed (cash on delivery)', gmdate('Y-m-d H:i:s', $when2)]);
+        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
+            ->execute([$rid, 'delivered', 'Delivered — COD collected', gmdate('Y-m-d H:i:s', $when2 + 3 * 86400)]);
         $retRows[] = ['order_id' => $rid, 'order_no' => 'FDX-RET-' . (100 + $k), 'buyer' => $cust2['name'],
                       'part_id' => $po['part_id'], 'part_name' => $po['name'], 'cond' => $po['cond'], 'qty' => 1, 'price' => (float)$po['price']];
     }
@@ -462,6 +467,151 @@ foreach ($threads as $i => $t) {
     }
 }
 echo "[14] order message threads: $nMsg messages\n";
+
+/* ================= v5: admin ops console demo data ================= */
+require_once __DIR__ . '/api/admin.php';   /* commission_materialize / seller_commission_rate */
+require_once __DIR__ . '/api/dealer.php';  /* dealer_notify */
+$pdo->commit();
+$pdo->beginTransaction();
+foreach (['commission_ledger', 'payouts', 'risk_flags', 'announcements'] as $t) {
+    $pdo->exec("DELETE FROM $t");
+    if ($driver === 'mysql') { try { $pdo->exec("ALTER TABLE $t AUTO_INCREMENT = 1"); } catch (Throwable $e) {} }
+}
+$pdo->exec('UPDATE sellers SET kyc_status = \'pending\', kyc_note = NULL, commission_pct = NULL, suspended = 0');
+$pdo->exec('UPDATE part_reviews SET flagged = 0, flag_reason = NULL');
+$pdo->exec('UPDATE part_qa SET flagged = 0, flag_reason = NULL');
+$pdo->exec('UPDATE offers SET flagged = 0, flag_reason = NULL');
+echo "[15] v5 tables cleared, moderation flags reset\n";
+
+/* ---- seller KYC states + commission override ---- */
+$stK = $pdo->prepare('UPDATE sellers SET kyc_status = ?, kyc_note = ? WHERE id = ?');
+foreach (['s1', 's2', 's3', 's4', 's5'] as $sid)
+    $stK->execute(['verified', 'GSTIN + PAN + bank verified against records', $sid]);
+$stK->execute(['pending', 'GST certificate uploaded — awaiting verification', 's6']);
+$stK->execute(['pending', 'Bank account proof pending', 's8']);
+$stK->execute(['rejected', 'GSTIN failed checksum validation — seller asked to re-submit', 's11']);
+$pdo->exec('UPDATE sellers SET commission_pct = 10.0 WHERE id = \'s2\'');   /* negotiated rate */
+echo "[16] seller KYC: 5 verified, 2 pending, 1 rejected; s2 commission override 10%\n";
+
+/* ---- commission ledger: backfill every delivered order ---- */
+$due = $pdo->query("SELECT o.id FROM orders o
+                    WHERE o.order_status = 'delivered'
+                      AND NOT EXISTS (SELECT 1 FROM commission_ledger l WHERE l.order_id = o.id AND l.kind = 'order')
+                    ORDER BY o.id")->fetchAll();
+$evQ = $pdo->prepare("SELECT created_at FROM order_events WHERE order_id = ? AND status = 'delivered' ORDER BY id LIMIT 1");
+$nLedger = 0;
+foreach ($due as $o) {
+    $evQ->execute([$o['id']]);
+    $at = $evQ->fetchColumn() ?: null;
+    $nLedger += commission_materialize((int)$o['id'], $at ?: null);
+}
+echo "[17] commission ledger backfilled: $nLedger rows\n";
+
+/* ---- payout history: 2 paid runs (with UTR) + 1 processing ---- */
+$cutoff = gmdate('Y-m-d H:i:s', time() - 7 * 86400);
+$elig = [];
+$q = $pdo->prepare("SELECT * FROM commission_ledger WHERE seller_id = ? AND status = 'accrued' AND payout_id IS NULL AND created_at <= ? ORDER BY id");
+foreach (['s3', 's1', 's2'] as $sid) {
+    $q->execute([$sid, $cutoff]);
+    $rows = $q->fetchAll();
+    if ($rows) $elig[$sid] = $rows;
+}
+$nPayouts = 0;
+$mkPayout = function (string $sid, array $rows, string $status, ?string $paidAt, ?string $utr) use ($pdo, &$nPayouts): int {
+    $gross = $comm = $gw = $net = 0.0;
+    foreach ($rows as $r) { $gross += (float)$r['gross']; $comm += (float)$r['commission']; $gw += (float)$r['gateway']; $net += (float)$r['net']; }
+    $no = 'P-' . gmdate('ymd', $paidAt ? strtotime($paidAt . ' UTC') : time()) . '-' . strtoupper(rand_token(4));
+    $pdo->prepare('INSERT INTO payouts (payout_no, seller_id, items, gross, commission, gateway, tcs, net, utr, status, note, created_by, created_at, paid_at) VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?)')
+        ->execute([$no, $sid, count($rows), round($gross, 2), round($comm, 2), round($gw, 2), round($net, 2),
+                   $utr, $status, $status === 'paid' ? 'Weekly settlement run' : 'Awaiting bank confirmation',
+                   'Store Admin', $paidAt ?: gmdate('Y-m-d H:i:s', time() - 2 * 86400), $paidAt]);
+    $pid = (int)$pdo->lastInsertId();
+    $stU = $pdo->prepare('UPDATE commission_ledger SET payout_id = ?, status = ?, paid_at = ? WHERE id = ?');
+    foreach ($rows as $r) $stU->execute([$pid, $status === 'paid' ? 'paid' : 'accrued', $paidAt, $r['id']]);
+    dealer_notify($sid, 'payout', 'Payout ' . $no . ($status === 'paid' ? ' released' : ' initiated'),
+        '₹' . number_format($net, 0) . ' for ' . count($rows) . ' settlements.' . ($utr ? ' (UTR ' . $utr . ')' : ''), '#/payouts');
+    $nPayouts++;
+    return $pid;
+};
+/* s3: pay out most eligible rows but ALWAYS leave 2 in the settlement queue
+   (deterministic for the demo + e2e) */
+if (!empty($elig['s3']) && count($elig['s3']) >= 3) {
+    $rows = $elig['s3'];
+    $take = array_slice($rows, 0, count($rows) - 2);
+    $mkPayout('s3', $take, 'paid', gmdate('Y-m-d H:i:s', time() - 3 * 86400), 'UTR' . rand(100000000, 999999999));
+}
+if (!empty($elig['s1'])) $mkPayout('s1', $elig['s1'], 'paid', gmdate('Y-m-d H:i:s', time() - 5 * 86400), 'UTR' . rand(100000000, 999999999));
+if (!empty($elig['s2'])) $mkPayout('s2', $elig['s2'], 'processing', null, null);
+echo "[18] payout runs: $nPayouts (paid + processing)\n";
+
+/* ---- risk & fraud flags ---- */
+$stF = $pdo->prepare('INSERT INTO risk_flags (kind, entity_id, seller_id, reason, severity, status, note, created_by, created_at, resolved_at) VALUES (?,?,?,?,?,?,?,?,?,?)');
+$cod = $pdo->query("SELECT order_no, total FROM orders WHERE payment_method = 'cod' AND order_status IN ('placed','confirmed','packed','shipped') ORDER BY total DESC LIMIT 1")->fetch();
+if ($cod) $stF->execute(['order', $cod['order_no'], null,
+    'High-value COD ₹' . number_format((float)$cod['total'], 0) . ' — verify before dispatch', 'medium', 'open', null, 'system',
+    gmdate('Y-m-d H:i:s', time() - 6 * 3600), null]);
+$velo = $pdo->query("SELECT u.id, u.name, COUNT(*) n FROM orders o JOIN users u ON u.id = o.user_id
+                     WHERE o.created_at >= '" . gmdate('Y-m-d H:i:s', time() - 30 * 86400) . "'
+                     GROUP BY u.id, u.name ORDER BY n DESC LIMIT 1")->fetch();
+if ($velo) $stF->execute(['customer', (string)$velo['id'], null,
+    'Order velocity: ' . (int)$velo['n'] . ' orders in 30 days by ' . $velo['name'], 'high', 'open', null, 'system',
+    gmdate('Y-m-d H:i:s', time() - 26 * 3600), null]);
+$stF->execute(['seller', 's6', 's6', 'Return rate above the 8% marketplace threshold this month', 'low', 'reviewing',
+    'Requested return breakdown from seller', 'Store Admin', gmdate('Y-m-d H:i:s', time() - 2 * 86400), null]);
+$stF->execute(['seller', 's12', 's12', 'Multiple buyer reports: used parts sold as new', 'high', 'open', null, 'Store Admin',
+    gmdate('Y-m-d H:i:s', time() - 36 * 3600), null]);
+$nRisk = 4;
+
+/* ---- flagged listings (price review queue) ---- */
+$stOF = $pdo->prepare("SELECT f.part_id, f.seller_id, f.cond, p.name FROM offers f JOIN parts p ON p.id = f.part_id
+                       WHERE f.seller_id = ? AND p.is_active = 1 LIMIT 1");
+foreach ([['s9', 'Price 25% of MRP — possible listing error, awaiting seller confirmation'],
+          ['s12', 'Manual review: price inconsistent with the condition grade']] as [$sid, $reason]) {
+    $stOF->execute([$sid]);
+    $of = $stOF->fetch();
+    if ($of) {
+        $pdo->prepare('UPDATE offers SET flagged = 1, flag_reason = ? WHERE part_id = ? AND seller_id = ? AND cond = ?')
+            ->execute([$reason, $of['part_id'], $sid, $of['cond']]);
+        $stF->execute(['offer', $of['part_id'] . '/' . $sid . '/' . $of['cond'], $sid, $reason, 'low', 'open', null, 'Store Admin',
+            gmdate('Y-m-d H:i:s', time() - 20 * 3600), null]);
+        $nRisk++;
+    }
+}
+echo "[19] risk flags: $nRisk (COD, velocity, sellers, listings)\n";
+
+/* ---- flagged reviews + Q&A for the moderation queue ---- */
+$rev = $pdo->query('SELECT id FROM part_reviews ORDER BY id DESC LIMIT 2')->fetchAll();
+foreach ($rev as $i => $r)
+    $pdo->prepare('UPDATE part_reviews SET flagged = 1, flag_reason = ? WHERE id = ?')
+        ->execute([$i === 0 ? 'Reported by 2 buyers: promotional links in review' : 'Profanity — auto-detected', $r['id']]);
+if ($rev) {
+    $stF->execute(['review', (string)$rev[0]['id'], null, 'Reported by 2 buyers: promotional links in review', 'medium', 'open', null, 'system',
+        gmdate('Y-m-d H:i:s', time() - 9 * 3600), null]);
+    $nRisk++;
+}
+$qa = $pdo->query('SELECT id FROM part_qa ORDER BY id DESC LIMIT 1')->fetch();
+if ($qa) {
+    $pdo->prepare('UPDATE part_qa SET flagged = 1, flag_reason = ? WHERE id = ?')
+        ->execute(['Spam — competitor promotion in question', $qa['id']]);
+    $stF->execute(['part', (string)$qa['id'], null, 'Spam question — competitor promotion', 'low', 'open', null, 'system',
+        gmdate('Y-m-d H:i:s', time() - 5 * 3600), null]);
+    $nRisk++;
+}
+echo "[20] moderation queue: 2 reviews + 1 Q&A flagged (risk total: $nRisk)\n";
+
+/* ---- platform announcements ---- */
+$stA = $pdo->prepare('INSERT INTO announcements (title, body, audience, active, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?,?)');
+$stA->execute(['Monsoon service camp — up to 15% off', 'Wiper blades, bulbs and fog lamps from verified sellers at seasonal prices. Free shipping above ₹499. Offer runs till month end.', 'customers', 1, 'Store Admin', gmdate('Y-m-d H:i:s', time() - 2 * 86400), gmdate('Y-m-d H:i:s', time() + 20 * 86400)]);
+$stA->execute(['Payout schedule moves to weekly', 'From next month, settlements run every Tuesday for orders delivered 7+ days earlier. Keep your GST and bank details current to avoid delays.', 'dealers', 1, 'Store Admin', gmdate('Y-m-d H:i:s', time() - 4 * 86400), null]);
+$stA->execute(['Fixit Drive now serves Nagpur & Kolhapur', 'Expanded delivery coverage with same-week dispatch from our Pune hub.', 'all', 1, 'Store Admin', gmdate('Y-m-d H:i:s', time() - 8 * 86400), null]);
+$stA->execute(['Diwali bumper draw — results announced', 'Thank you for 10,000 orders. Lucky draw winners have been contacted by email.', 'customers', 0, 'Store Admin', gmdate('Y-m-d H:i:s', time() - 40 * 86400), gmdate('Y-m-d H:i:s', time() - 20 * 86400)]);
+/* dealer-audience announcement was broadcast to sellers */
+$stN2 = $pdo->prepare('INSERT INTO dealer_notifications (seller_id, kind, title, body, link, is_read, created_at) VALUES (?,?,?,?,?,1,?)');
+foreach ($pdo->query('SELECT id FROM sellers') as $s)
+    $stN2->execute([$s['id'], 'system', 'Announcement: Payout schedule moves to weekly',
+        'From next month, settlements run every Tuesday for orders delivered 7+ days earlier.', '#/dash',
+        gmdate('Y-m-d H:i:s', time() - 4 * 86400)]);
+echo "[21] announcements: 3 active (customers/dealers/all), 1 archived\n";
 
 $pdo->commit();
 echo "DONE. Demo data ready — open /admin/ and sign in as the admin.\nDealer portal: /dealer/ — sign in with the dealer email from config.php.\n";

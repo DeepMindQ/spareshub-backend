@@ -509,3 +509,15 @@ h1, h2, h3, h4 { font-family: var(--f-disp); font-weight: 700; line-height: 1.18
   .sh-body{padding:0 14px 14px}
   .sh-vac{margin-left:0}
 }
+
+/* ---------- v5: platform announcement banner ---------- */
+.ann-bar{background:linear-gradient(90deg,#FFF4EC,#FFF9F4);border-bottom:1.5px solid rgba(255,107,26,.28)}
+.ann-item{max-width:1280px;margin:0 auto;padding:9px 20px;display:flex;align-items:baseline;gap:10px;font-size:13px}
+.ann-t{font-weight:800;color:#B35400;white-space:nowrap}
+.ann-b{color:var(--tx-2,#5B6B85);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ann-x{background:none;border:0;color:var(--tx-3,#8896AE);font-size:13px;cursor:pointer;padding:2px 6px;border-radius:7px;flex:0 0 auto}
+.ann-x:hover{background:rgba(255,107,26,.12);color:#B35400}
+@media(max-width:640px){
+  .ann-item{padding:8px 14px;flex-wrap:wrap}
+  .ann-b{white-space:normal;flex-basis:100%;padding-left:0;font-size:12.5px}
+}

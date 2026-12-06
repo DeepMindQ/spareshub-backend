@@ -56,7 +56,11 @@ CREATE TABLE IF NOT EXISTS sellers (
   bank_ifsc VARCHAR(16) NULL,
   upi_id VARCHAR(80) NULL,
   vacation INT NOT NULL DEFAULT 0,
-  shop_tag VARCHAR(160) NULL
+  shop_tag VARCHAR(160) NULL,
+  kyc_status VARCHAR(12) NOT NULL DEFAULT 'pending',
+  kyc_note VARCHAR(255) NULL,
+  commission_pct DOUBLE NULL,
+  suspended INT NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS car_brands (
@@ -114,6 +118,8 @@ CREATE TABLE IF NOT EXISTS offers (
   preorder TINYINT(1) NOT NULL DEFAULT 0,
   views INT NOT NULL DEFAULT 0,
   low_th INT NOT NULL DEFAULT 5,
+  flagged INT NOT NULL DEFAULT 0,
+  flag_reason VARCHAR(255) NULL,
   UNIQUE KEY uq_offer (part_id, seller_id, cond),
   FOREIGN KEY (part_id) REFERENCES parts(id) ON DELETE CASCADE
 );
@@ -277,6 +283,8 @@ CREATE TABLE IF NOT EXISTS part_reviews (
   reply_at DATETIME NULL,
   status VARCHAR(10) NOT NULL DEFAULT 'visible',      -- visible | hidden
   created_at DATETIME NULL,
+  flagged INT NOT NULL DEFAULT 0,
+  flag_reason VARCHAR(255) NULL,
   KEY idx_pr_part (part_id, status),
   KEY idx_pr_seller (seller_id, status)
 );
@@ -292,6 +300,8 @@ CREATE TABLE IF NOT EXISTS part_qa (
   answer TEXT NULL,
   answered_at DATETIME NULL,
   created_at DATETIME NULL,
+  flagged INT NOT NULL DEFAULT 0,
+  flag_reason VARCHAR(255) NULL,
   KEY idx_pq_part (part_id),
   KEY idx_pq_seller (seller_id, answered_at)
 );
@@ -337,4 +347,71 @@ CREATE TABLE IF NOT EXISTS seller_promos (
   ends_on DATE NULL,
   created_at DATETIME NULL,
   UNIQUE KEY idx_sp_code (seller_id, code)
+);
+
+/* ============ v5: admin operations console ============ */
+CREATE TABLE IF NOT EXISTS commission_ledger (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  seller_id VARCHAR(20) NOT NULL,
+  order_id INT NOT NULL,
+  order_no VARCHAR(40) NULL,
+  kind VARCHAR(10) NOT NULL DEFAULT 'order',          -- order | return_adj
+  gross DOUBLE NOT NULL DEFAULT 0,
+  rate DOUBLE NOT NULL DEFAULT 0,
+  commission DOUBLE NOT NULL DEFAULT 0,
+  gateway DOUBLE NOT NULL DEFAULT 0,
+  tcs DOUBLE NOT NULL DEFAULT 0,
+  net DOUBLE NOT NULL DEFAULT 0,
+  status VARCHAR(10) NOT NULL DEFAULT 'accrued',      -- accrued | paid | reversed
+  payout_id INT NULL,
+  note VARCHAR(255) NULL,
+  created_at DATETIME NULL,
+  paid_at DATETIME NULL,
+  KEY idx_cl_seller (seller_id, status),
+  KEY idx_cl_order (order_id),
+  KEY idx_cl_payout (payout_id)
+);
+CREATE TABLE IF NOT EXISTS payouts (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  payout_no VARCHAR(40) NOT NULL,
+  seller_id VARCHAR(20) NOT NULL,
+  items INT NOT NULL DEFAULT 0,
+  gross DOUBLE NOT NULL DEFAULT 0,
+  commission DOUBLE NOT NULL DEFAULT 0,
+  gateway DOUBLE NOT NULL DEFAULT 0,
+  tcs DOUBLE NOT NULL DEFAULT 0,
+  net DOUBLE NOT NULL DEFAULT 0,
+  utr VARCHAR(40) NULL,                               -- bank UTR / reference once paid
+  status VARCHAR(12) NOT NULL DEFAULT 'processing',   -- processing | paid | cancelled
+  note VARCHAR(255) NULL,
+  created_by VARCHAR(150) NULL,
+  created_at DATETIME NULL,
+  paid_at DATETIME NULL,
+  KEY idx_po_seller (seller_id, status)
+);
+CREATE TABLE IF NOT EXISTS risk_flags (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  kind VARCHAR(10) NOT NULL,                          -- order|seller|customer|review|part|offer
+  entity_id VARCHAR(40) NOT NULL,
+  seller_id VARCHAR(20) NULL,
+  reason VARCHAR(255) NOT NULL,
+  severity VARCHAR(8) NOT NULL DEFAULT 'medium',      -- low | medium | high
+  status VARCHAR(10) NOT NULL DEFAULT 'open',         -- open | reviewing | dismissed | confirmed
+  note VARCHAR(255) NULL,
+  created_by VARCHAR(150) NULL,                       -- 'system' or admin name
+  created_at DATETIME NULL,
+  resolved_at DATETIME NULL,
+  KEY idx_rf_status (status, severity),
+  KEY idx_rf_entity (kind, entity_id)
+);
+CREATE TABLE IF NOT EXISTS announcements (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(180) NOT NULL,
+  body TEXT NOT NULL,
+  audience VARCHAR(10) NOT NULL DEFAULT 'all',        -- dealers | customers | all
+  active INT NOT NULL DEFAULT 1,
+  created_by VARCHAR(150) NULL,
+  created_at DATETIME NULL,
+  expires_at DATETIME NULL,
+  KEY idx_an_active (active, audience)
 );

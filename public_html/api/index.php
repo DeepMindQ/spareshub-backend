@@ -74,6 +74,7 @@ try {
         case $route === 'qa' && $method === 'POST':           api_qa_create(); break;
         case $route === 'part_view' && $method === 'POST':    api_part_view(); break;
         case $route === 'returns' && $method === 'POST':      api_return_request(); break;
+        case $route === 'announcements' && $method === 'GET': api_announcements(); break;
 
         /* admin */
         case $route === 'admin/stats':                        api_admin_stats(); break;
@@ -99,6 +100,28 @@ try {
         case $route === 'admin/log':                          api_admin_log(); break;
         case $route === 'admin/export':                       api_admin_export(); break;
         case $route === 'admin/imgs':                         api_admin_imgs(); break;
+
+        /* admin v5 — marketplace operations console */
+        case $route === 'admin/returns':                      api_admin_returns(); break;
+        case $route === 'admin/return_action' && $method === 'POST': api_admin_return_action(); break;
+        case $route === 'admin/reviews':                      api_admin_reviews(); break;
+        case $route === 'admin/review_moderate' && $method === 'POST': api_admin_review_moderate(); break;
+        case $route === 'admin/qa':                           api_admin_qa(); break;
+        case $route === 'admin/qa_moderate' && $method === 'POST': api_admin_qa_moderate(); break;
+        case $route === 'admin/offer_moderate' && $method === 'POST': api_admin_offer_moderate(); break;
+        case $route === 'admin/risk':                         api_admin_risk(); break;
+        case $route === 'admin/risk_flag' && $method === 'POST': api_admin_risk_flag(); break;
+        case $route === 'admin/risk_action' && $method === 'POST': api_admin_risk_action(); break;
+        case $route === 'admin/payouts/queue':                api_admin_payout_queue(); break;
+        case $route === 'admin/payouts':                      api_admin_payouts(); break;
+        case $route === 'admin/payout_create' && $method === 'POST': api_admin_payout_create(); break;
+        case $route === 'admin/payout_action' && $method === 'POST': api_admin_payout_action(); break;
+        case $route === 'admin/commission':                   api_admin_commission(); break;
+        case $route === 'admin/commission_backfill' && $method === 'POST': api_admin_commission_backfill(); break;
+        case $route === 'admin/announcements':                api_admin_announcements(); break;
+        case $route === 'admin/seller_kyc' && $method === 'POST': api_admin_seller_kyc(); break;
+        case $route === 'admin/seller_action' && $method === 'POST': api_admin_seller_action(); break;
+        case $route === 'admin/dealer_message' && $method === 'POST': api_admin_dealer_message(); break;
 
         /* dealer portal (seller-scope tokens: {sid, scope:'dealer'}) */
         case $route === 'dealer/login' && $method === 'POST': api_dealer_login(); break;

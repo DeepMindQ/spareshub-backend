@@ -246,13 +246,15 @@ function cart_pricing(array $items, ?string $coupon_code, string $pin): array {
     foreach ($items as $it) {
         $pid = (string)($it['pid'] ?? ''); $qty = max(1, min(9, (int)($it['qty'] ?? 1)));
         $seller = (string)($it['seller'] ?? ''); $cond = (string)($it['cond'] ?? '');
-        $st = $pdo->prepare('SELECT p.id, p.name, p.mrp, p.img, p.bulky, p.hazmat, p.is_active, o.price, o.stock, o.preorder, s.vacation
+        $st = $pdo->prepare('SELECT p.id, p.name, p.mrp, p.img, p.bulky, p.hazmat, p.is_active, o.price, o.stock, o.preorder, s.vacation, s.suspended
                              FROM parts p JOIN offers o ON o.part_id = p.id AND o.seller_id = ? AND o.cond = ?
                              JOIN sellers s ON s.id = o.seller_id
                              WHERE p.id = ?');
         $st->execute([$seller, $cond, $pid]);
         $row = $st->fetch();
-        if (!$row || !(int)$row['is_active'] || (int)($row['vacation'] ?? 0)) { $err = ['part_unavailable', $pid]; break; }
+        if (!$row) { $err = ['part_unavailable', $pid]; break; }              /* v5: missing listing also blocks */
+        if (!(int)$row['is_active'] || (int)($row['vacation'] ?? 0)) { $err = ['part_unavailable', $pid]; break; }
+        if ((int)($row['suspended'] ?? 0)) { $err = ['part_unavailable', $pid]; break; }   /* v5: suspended seller */
         if ((int)$row['stock'] < $qty && !(int)$row['preorder']) { $err = ['out_of_stock', $pid]; break; }
         $sub += (float)$row['price'] * $qty;
         $mrp += (float)$row['mrp'] * $qty;

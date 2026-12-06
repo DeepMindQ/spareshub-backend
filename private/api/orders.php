@@ -155,6 +155,13 @@ function api_order_create(): void {
         }
     } catch (Throwable $e) { /* notifications never break checkout */ }
 
+    /* v5: auto risk rules (high-value COD, order velocity) — best-effort */
+    try { if (function_exists('risk_auto_order')) {
+        $stR = $pdo->prepare('SELECT order_no, user_id, payment_method, total FROM orders WHERE id = ?');
+        $stR->execute([$oid]);
+        risk_auto_order($stR->fetch() ?: []);
+    } } catch (Throwable $e) { /* risk flags never break checkout */ }
+
     ok_out(['order' => $order,
             'pay' => $payMethod === 'razorpay' ? ['key' => $rzpCfg['key_id'], 'order_id' => $rzpOrder['id'],
                                                   'amount' => round($r['total'] * 100), 'currency' => 'INR'] : null]);

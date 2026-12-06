@@ -31,7 +31,9 @@ CREATE TABLE IF NOT EXISTS sellers (
   email TEXT UNIQUE, password_hash TEXT,
   gstin TEXT, pan TEXT, phone TEXT, addr TEXT,
   bank_name TEXT, bank_acct TEXT, bank_ifsc TEXT, upi_id TEXT,
-  vacation INTEGER NOT NULL DEFAULT 0, shop_tag TEXT);
+  vacation INTEGER NOT NULL DEFAULT 0, shop_tag TEXT,
+  kyc_status TEXT NOT NULL DEFAULT 'pending', kyc_note TEXT,
+  commission_pct REAL, suspended INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS car_brands (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS car_models (
   id INTEGER PRIMARY KEY AUTOINCREMENT, brand TEXT NOT NULL, name TEXT NOT NULL,
@@ -52,6 +54,7 @@ CREATE TABLE IF NOT EXISTS offers (
   cond TEXT NOT NULL, price REAL NOT NULL, stock INTEGER NOT NULL DEFAULT 0,
   eta INTEGER DEFAULT 3, wty TEXT, preorder INTEGER NOT NULL DEFAULT 0,
   views INTEGER NOT NULL DEFAULT 0, low_th INTEGER NOT NULL DEFAULT 5,
+  flagged INTEGER NOT NULL DEFAULT 0, flag_reason TEXT,
   UNIQUE (part_id, seller_id, cond),
   FOREIGN KEY (part_id) REFERENCES parts(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS fitment (
@@ -112,13 +115,15 @@ CREATE TABLE IF NOT EXISTS part_reviews (
   id INTEGER PRIMARY KEY AUTOINCREMENT, part_id TEXT NOT NULL, seller_id TEXT NOT NULL,
   user_id INTEGER, author TEXT, order_no TEXT, rating INTEGER NOT NULL DEFAULT 5,
   title TEXT, body TEXT, reply TEXT, reply_at TEXT,
-  status TEXT NOT NULL DEFAULT 'visible', created_at TEXT);
+  status TEXT NOT NULL DEFAULT 'visible', created_at TEXT,
+  flagged INTEGER NOT NULL DEFAULT 0, flag_reason TEXT);
 CREATE INDEX IF NOT EXISTS idx_pr_part ON part_reviews(part_id, status);
 CREATE INDEX IF NOT EXISTS idx_pr_seller ON part_reviews(seller_id, status);
 CREATE TABLE IF NOT EXISTS part_qa (
   id INTEGER PRIMARY KEY AUTOINCREMENT, part_id TEXT NOT NULL, seller_id TEXT NOT NULL,
   user_id INTEGER, author TEXT, question TEXT NOT NULL,
-  answer TEXT, answered_at TEXT, created_at TEXT);
+  answer TEXT, answered_at TEXT, created_at TEXT,
+  flagged INTEGER NOT NULL DEFAULT 0, flag_reason TEXT);
 CREATE INDEX IF NOT EXISTS idx_pq_part ON part_qa(part_id);
 CREATE INDEX IF NOT EXISTS idx_pq_seller ON part_qa(seller_id, answered_at);
 CREATE TABLE IF NOT EXISTS dealer_notes (
@@ -136,3 +141,37 @@ CREATE TABLE IF NOT EXISTS seller_promos (
   max_discount REAL, used_count INTEGER NOT NULL DEFAULT 0, max_uses INTEGER,
   active INTEGER NOT NULL DEFAULT 1, starts_on TEXT, ends_on TEXT, created_at TEXT,
   UNIQUE (seller_id, code));
+
+/* ============ v5: admin operations console ============ */
+CREATE TABLE IF NOT EXISTS commission_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, seller_id TEXT NOT NULL,
+  order_id INTEGER NOT NULL, order_no TEXT,
+  kind TEXT NOT NULL DEFAULT 'order',
+  gross REAL NOT NULL DEFAULT 0, rate REAL NOT NULL DEFAULT 0,
+  commission REAL NOT NULL DEFAULT 0, gateway REAL NOT NULL DEFAULT 0,
+  tcs REAL NOT NULL DEFAULT 0, net REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'accrued', payout_id INTEGER,
+  note TEXT, created_at TEXT, paid_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_cl_seller ON commission_ledger(seller_id, status);
+CREATE INDEX IF NOT EXISTS idx_cl_order ON commission_ledger(order_id);
+CREATE INDEX IF NOT EXISTS idx_cl_payout ON commission_ledger(payout_id);
+CREATE TABLE IF NOT EXISTS payouts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, payout_no TEXT NOT NULL, seller_id TEXT NOT NULL,
+  items INTEGER NOT NULL DEFAULT 0, gross REAL NOT NULL DEFAULT 0,
+  commission REAL NOT NULL DEFAULT 0, gateway REAL NOT NULL DEFAULT 0,
+  tcs REAL NOT NULL DEFAULT 0, net REAL NOT NULL DEFAULT 0,
+  utr TEXT, status TEXT NOT NULL DEFAULT 'processing', note TEXT,
+  created_by TEXT, created_at TEXT, paid_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_po_seller ON payouts(seller_id, status);
+CREATE TABLE IF NOT EXISTS risk_flags (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, entity_id TEXT NOT NULL,
+  seller_id TEXT, reason TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'medium',
+  status TEXT NOT NULL DEFAULT 'open', note TEXT, created_by TEXT,
+  created_at TEXT, resolved_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_rf_status ON risk_flags(status, severity);
+CREATE INDEX IF NOT EXISTS idx_rf_entity ON risk_flags(kind, entity_id);
+CREATE TABLE IF NOT EXISTS announcements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL,
+  audience TEXT NOT NULL DEFAULT 'all', active INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT, created_at TEXT, expires_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_an_active ON announcements(active, audience);

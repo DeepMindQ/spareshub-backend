@@ -80,6 +80,76 @@ en: {
   qty: "Qty", unit_price: "Unit price", amount: "Amount", inv_status: "Status",
   products_exports: "Products", confirm_bulk: "Apply {a} to {n} selected products?",
   no_offers: "No offers yet — add the first seller offer.", all_cond: "All conditions",
+  /* ---- v5: operations console ---- */
+  nav_ops: "Operations", nav_fin: "Finance", nav_cat: "Catalog", nav_part: "Partners", nav_gro: "Growth",
+  nav_returns: "Returns", nav_risk: "Risk", nav_moderation: "Moderation", nav_finance: "Payouts & Commission",
+  nav_announcements: "Announcements",
+  sub_returns: "Returns & RTO arbitration across sellers", sub_risk: "Fraud and anomaly triage",
+  sub_moderation: "Flagged reviews, questions and listings", sub_finance: "Settlement queue, payout runs, commission ledger",
+  sub_announcements: "Broadcast to dealers and customers",
+  kpi_comm: "Commission", kpi_take: "Take rate", kpi_due: "Payable to sellers", kpi_gmv: "Delivered GMV",
+  kpi_payouts: "Payouts in flight", custom: "Custom", apply_range: "Apply",
+  todo_kyc: "KYC pending", todo_returns: "Returns open", todo_risk: "Risk flags", todo_flags: "Flagged content",
+  top_sellers: "Top sellers (period)", vs_prev: "vs prev period",
+  ret_t: "Returns & RTO", ret_open: "Open", ret_value: "Open value", ret_kind: "Type", ret_reason: "Reason",
+  ret_requested: "Requested", ret_approved: "Approved", ret_received: "Received", ret_refunded: "Refunded",
+  ret_rejected: "Rejected", ret_closed: "Closed", ret_arbitrate: "Arbitrate", ret_note: "Admin note",
+  ret_note_ph: "Note for the timeline and the dealer", ret_refund_amt: "Refund amount ₹",
+  ret_approve: "Approve", ret_reject: "Reject", ret_receive: "Mark received", ret_refund: "Refund", ret_close: "Close",
+  ret_return: "Return", ret_rto: "RTO", ret_customer: "Buyer",
+  risk_t: "Risk & fraud", risk_open: "Open", risk_reviewing: "Reviewing", risk_confirmed: "Confirmed",
+  risk_dismissed: "Dismissed", risk_severity: "Severity", risk_reason: "Reason", risk_flag_new: "Flag", kind: "Type",
+  risk_order: "Order", risk_seller: "Seller", risk_customer: "Customer", risk_review: "Review", risk_part: "Q&A", risk_offer: "Listing",
+  risk_start: "Start review", risk_confirm: "Confirm", risk_dismiss: "Dismiss", risk_note: "Note",
+  risk_entity: "Entity", risk_by: "Raised by", risk_when: "Raised", risk_none: "No open flags — all clear",
+  mod_t: "Moderation", mod_reviews: "Reviews", mod_qa: "Questions", mod_listings: "Listings",
+  mod_flagged_only: "Flagged only", mod_hide: "Hide", mod_restore: "Restore", mod_remove: "Remove",
+  mod_unflag: "Unflag", mod_flag: "Flag", mod_reason: "Reason", mod_flagged: "Flagged",
+  mod_visible: "Visible", mod_hidden: "Hidden", mod_confirm_remove: "Remove this permanently?",
+  fin_t: "Payouts & commission", fin_queue: "Settlement queue", fin_runs: "Payout runs", fin_ledger: "Commission ledger",
+  fin_create_payout: "Create payout", fin_pay: "Mark paid", fin_cancel: "Cancel", fin_utr: "Bank UTR / reference",
+  fin_utr_ph: "UTR from the bank statement", fin_oldest: "Oldest", fin_bank_ready: "Bank details", fin_ready: "Ready",
+  fin_missing: "Missing", fin_items: "Items", fin_gross: "Gross", fin_commission: "Commission",
+  fin_gateway: "Gateway fee", fin_net: "Net payable", fin_rate: "Rate", fin_status: "Status",
+  fin_payout_no: "Payout #", fin_paid_on: "Paid on", fin_created: "Created", fin_processing: "Processing",
+  fin_paid: "Paid", fin_cancelled: "Cancelled", fin_accrued: "Accrued", fin_reversed: "Reversed",
+  fin_month: "Month", fin_all_sellers: "All sellers", fin_backfill: "Backfill ledger", fin_backfill_hint:
+    "Materializes commission rows for delivered orders that pre-date the ledger (idempotent).",
+  fin_queue_empty: "Nothing eligible — settlements appear here 7 days after delivery",
+  fin_confirm_pay: "Mark this payout as paid?", fin_confirm_cancel: "Cancel this payout? Ledger rows return to the queue.",
+  kyc_t: "KYC review", kyc_verified: "Verified", kyc_pending: "Pending", kyc_rejected: "Rejected",
+  kyc_verify: "Verify KYC", kyc_reject: "Reject", kyc_repend: "Set pending", kyc_note: "Review note",
+  kyc_gstin: "GSTIN", kyc_pan: "PAN", kyc_bank: "Bank", kyc_acct: "Account", kyc_ifsc: "IFSC", kyc_upi: "UPI",
+  kyc_masked: "masked", kyc_ok_gstin: "GSTIN format valid", kyc_bad_gstin: "GSTIN format invalid",
+  kyc_ok_pan: "PAN format valid", kyc_bad_pan: "PAN format invalid", kyc_ok_ifsc: "IFSC format valid", kyc_bad_ifsc: "IFSC format invalid",
+  kyc_no_docs: "No business details submitted yet", kyc_hint: "Verification also lifts the storefront “verified” badge.",
+  comm_rate: "Commission %", comm_rate_ph: "blank = platform default", comm_override: "Override",
+  suspend: "Suspend", unsuspend: "Activate", suspended: "Suspended",
+  confirm_suspend: "Suspend this seller? Listings hide, orders block, login disabled.",
+  msg_dealer: "Message dealer", msg_title: "Subject", msg_body: "Message", msg_sent: "Message sent to the dealer.",
+  an_t: "Announcements", an_new: "New announcement", an_title: "Title", an_body: "Message",
+  an_audience: "Audience", an_customers: "Customers", an_dealers: "Dealers", an_all: "Everyone",
+  an_active: "Active", an_inactive: "Inactive", an_broadcast: "Broadcast", an_delivered: "Delivered to dealers",
+  an_expires: "Expires (optional)", an_created: "Created",
+  an_confirm_off: "Deactivate this announcement? Customers stop seeing the banner.",
+  s_commission: "Platform commission %", s_gateway: "Gateway fee % (prepaid)", s_cod_flag: "Flag COD orders above ₹",
+  s_velocity: "Velocity flag: orders / 24h", s_gouge: "Price review threshold (× MRP)", s_econ_hint:
+    "Marketplace economics — commission drives the settlement ledger; risk thresholds power auto-flags.",
+  a_return_approve: "Return approved", a_return_reject: "Return rejected", a_return_receive: "Return received",
+  a_return_refund: "Return refunded", a_return_close: "Return closed", a_review_hide: "Review hidden",
+  a_review_restore: "Review restored", a_review_delete: "Review deleted", a_review_flag: "Review flagged",
+  a_review_unflag: "Review unflagged", a_qa_remove: "Question removed", a_qa_flag: "Question flagged",
+  a_offer_flag: "Listing flagged", a_offer_unflag: "Listing unflagged", a_risk_flag: "Risk flag raised",
+  a_risk_reviewing: "Risk under review", a_risk_dismissed: "Risk dismissed", a_risk_confirmed: "Risk confirmed",
+  a_payout_create: "Payout created", a_payout_pay: "Payout paid", a_payout_cancel: "Payout cancelled",
+  a_seller_kyc_verified: "KYC verified", a_seller_kyc_rejected: "KYC rejected", a_seller_kyc_pending: "KYC reset",
+  a_seller_suspend: "Seller suspended", a_seller_activate: "Seller activated",
+  a_seller_commission: "Commission override", a_dealer_message: "Dealer messaged",
+  a_announcement_create: "Announcement created", a_announcement_activate: "Announcement on",
+  a_announcement_deactivate: "Announcement off", a_announcement_delete: "Announcement deleted",
+  a_commission_backfill: "Ledger backfilled",
+  ent_return: "Return", ent_payout: "Payout", ent_risk: "Risk", ent_announcement: "Announcement",
+  ent_qa: "Q&A", ent_commission: "Commission", ent_review: "Review",
 },
 hi: {
   app: "एडमिन",
@@ -158,6 +228,76 @@ hi: {
   qty: "मात्रा", unit_price: "दर", amount: "राशि", inv_status: "स्थिति",
   products_exports: "उत्पाद", confirm_bulk: "{n} चयनित उत्पादों पर {a} लागू करें?",
   no_offers: "अभी कोई ऑफ़र नहीं — पहला विक्रेता ऑफ़र जोड़ें।", all_cond: "सभी स्थितियाँ",
+  /* ---- v5: operations console ---- */
+  nav_ops: "संचालन", nav_fin: "वित्त", nav_cat: "कैटलॉग", nav_part: "साझेदार", nav_gro: "ग्रोथ",
+  nav_returns: "रिटर्न", nav_risk: "जोखिम", nav_moderation: "मॉडरेशन", nav_finance: "पेआउट व कमीशन",
+  nav_announcements: "घोषणाएँ",
+  sub_returns: "सभी विक्रेताओं के रिटर्न व RTO निर्णय", sub_risk: "फ्रॉड व असामान्यता जाँच",
+  sub_moderation: "फ़्लैग की गई समीक्षाएँ, प्रश्न और लिस्टिंग", sub_finance: "सेटलमेंट कतार, पेआउट, कमीशन बही",
+  sub_announcements: "विक्रेताओं और ग्राहकों को संदेश भेजें",
+  kpi_comm: "कमीशन", kpi_take: "टेक रेट", kpi_due: "विक्रेताओं को देय", kpi_gmv: "डिलीवरी GMV",
+  kpi_payouts: "प्रोसेसिंग पेआउट", custom: "कस्टम", apply_range: "लागू करें",
+  todo_kyc: "KYC लंबित", todo_returns: "रिटर्न खुले", todo_risk: "जोखिम फ़्लैग", todo_flags: "फ़्लैग सामग्री",
+  top_sellers: "टॉप विक्रेता (अवधि)", vs_prev: "पिछली अवधि से",
+  ret_t: "रिटर्न व RTO", ret_open: "खुले", ret_value: "खुला मूल्य", ret_kind: "प्रकार", ret_reason: "कारण",
+  ret_requested: "अनुरोधित", ret_approved: "स्वीकृत", ret_received: "प्राप्त", ret_refunded: "रिफंड हुआ",
+  ret_rejected: "अस्वीकृत", ret_closed: "बंद", ret_arbitrate: "निर्णय", ret_note: "एडमिन टिप्पणी",
+  ret_note_ph: "टाइमलाइन और विक्रेता के लिए टिप्पणी", ret_refund_amt: "रिफंड राशि ₹",
+  ret_approve: "स्वीकृत करें", ret_reject: "अस्वीकारें", ret_receive: "प्राप्त चिह्नित", ret_refund: "रिफंड", ret_close: "बंद करें",
+  ret_return: "रिटर्न", ret_rto: "RTO", ret_customer: "खरीदार",
+  risk_t: "जोखिम व फ्रॉड", risk_open: "खुला", risk_reviewing: "समीक्षा रत", risk_confirmed: "पुष्ट",
+  risk_dismissed: "खारिज", risk_severity: "गंभीरता", risk_reason: "कारण", risk_flag_new: "फ़्लैग", kind: "प्रकार",
+  risk_order: "ऑर्डर", risk_seller: "विक्रेता", risk_customer: "ग्राहक", risk_review: "समीक्षा", risk_part: "प्रश्न", risk_offer: "लिस्टिंग",
+  risk_start: "समीक्षा शुरू", risk_confirm: "पुष्टि", risk_dismiss: "खारिज", risk_note: "टिप्पणी",
+  risk_entity: "वस्तु", risk_by: "किसने", risk_when: "कब", risk_none: "कोई खुला फ़्लैग नहीं — सब ठीक",
+  mod_t: "मॉडरेशन", mod_reviews: "समीक्षाएँ", mod_qa: "प्रश्न", mod_listings: "लिस्टिंग",
+  mod_flagged_only: "केवल फ़्लैग किए", mod_hide: "छिपाएँ", mod_restore: "पुनर्स्थापित", mod_remove: "हटाएँ",
+  mod_unflag: "अनफ़्लैग", mod_flag: "फ़्लैग", mod_reason: "कारण", mod_flagged: "फ़्लैग",
+  mod_visible: "दृश्य", mod_hidden: "छिपा हुआ", mod_confirm_remove: "इसे स्थायी रूप से हटाएँ?",
+  fin_t: "पेआउट व कमीशन", fin_queue: "सेटलमेंट कतार", fin_runs: "पेआउट रन", fin_ledger: "कमीशन बही",
+  fin_create_payout: "पेआउट बनाएँ", fin_pay: "भुगतान चिह्नित", fin_cancel: "रद्द", fin_utr: "बैंक UTR / संदर्भ",
+  fin_utr_ph: "बैंक स्टेटमेंट से UTR", fin_oldest: "सबसे पुराना", fin_bank_ready: "बैंक विवरण", fin_ready: "तैयार",
+  fin_missing: "अनुपलब्ध", fin_items: "मदें", fin_gross: "सकल", fin_commission: "कमीशन",
+  fin_gateway: "गेटवे शुल्क", fin_net: "शुद्ध देय", fin_rate: "दर", fin_status: "स्थिति",
+  fin_payout_no: "पेआउट #", fin_paid_on: "भुगतान तिथि", fin_created: "बनाया", fin_processing: "प्रोसेसिंग",
+  fin_paid: "भुगतान", fin_cancelled: "रद्द", fin_accrued: "जमा", fin_reversed: "पलटा",
+  fin_month: "माह", fin_all_sellers: "सभी विक्रेता", fin_backfill: "बही बैकफ़िल", fin_backfill_hint:
+    "बही से पहले डिलीवर ऑर्डरों की कमीशन पंक्तियाँ बनाता है (दोहराने योग्य)।",
+  fin_queue_empty: "कुछ योग्य नहीं — डिलीवरी के 7 दिन बाद सेटलमेंट यहाँ आते हैं",
+  fin_confirm_pay: "यह पेआउट भुगतान चिह्नित करें?", fin_confirm_cancel: "यह पेआउट रद्द करें? पंक्तियाँ कतार में लौटेंगी।",
+  kyc_t: "KYC समीक्षा", kyc_verified: "सत्यापित", kyc_pending: "लंबित", kyc_rejected: "अस्वीकृत",
+  kyc_verify: "KYC सत्यापित", kyc_reject: "अस्वीकार", kyc_repend: "लंबित करें", kyc_note: "समीक्षा टिप्पणी",
+  kyc_gstin: "GSTIN", kyc_pan: "PAN", kyc_bank: "बैंक", kyc_acct: "खाता", kyc_ifsc: "IFSC", kyc_upi: "UPI",
+  kyc_masked: "छिपा हुआ", kyc_ok_gstin: "GSTIN प्रारूप मान्य", kyc_bad_gstin: "GSTIN प्रारूप अमान्य",
+  kyc_ok_pan: "PAN प्रारूप मान्य", kyc_bad_pan: "PAN प्रारूप अमान्य", kyc_ok_ifsc: "IFSC प्रारूप मान्य", kyc_bad_ifsc: "IFSC प्रारूप अमान्य",
+  kyc_no_docs: "अभी कोई व्यावसायिक विवरण जमा नहीं", kyc_hint: "सत्यापन से स्टोरफ्रंट “verified” बैज भी लगता है।",
+  comm_rate: "कमीशन %", comm_rate_ph: "रिक्त = प्लेटफ़ॉर्म डिफ़ॉल्ट", comm_override: "ओवरराइड",
+  suspend: "निलंबित", unsuspend: "सक्रिय", suspended: "निलंबित",
+  confirm_suspend: "विक्रेता निलंबित करें? लिस्टिंग छिपेंगी, ऑर्डर रुकेंगे, लॉगिन बंद।",
+  msg_dealer: "विक्रेता को संदेश", msg_title: "विषय", msg_body: "संदेश", msg_sent: "संदेश विक्रेता को भेजा गया।",
+  an_t: "घोषणाएँ", an_new: "नई घोषणा", an_title: "शीर्षक", an_body: "संदेश",
+  an_audience: "श्रोता", an_customers: "ग्राहक", an_dealers: "विक्रेता", an_all: "सभी",
+  an_active: "सक्रिय", an_inactive: "निष्क्रिय", an_broadcast: "प्रसारण", an_delivered: "विक्रेताओं तक पहुँचा",
+  an_expires: "समाप्ति (वैकल्पिक)", an_created: "बनाई",
+  an_confirm_off: "घोषणा निष्क्रिय करें? ग्राहक बैनर देखना बंद करेंगे।",
+  s_commission: "प्लेटफ़ॉर्म कमीशन %", s_gateway: "गेटवे शुल्क % (प्रीपेड)", s_cod_flag: "COD ऑर्डर फ़्लैग सीमा ₹",
+  s_velocity: "वेग फ़्लैग: ऑर्डर / 24 घंटे", s_gouge: "मूल्य समीक्षा सीमा (× MRP)", s_econ_hint:
+    "मार्केटप्लेस अर्थशास्त्र — कमीशन सेटलमेंट बही बनाता है; जोखिम सीमाएँ ऑटो-फ़्लैग चलाती हैं।",
+  a_return_approve: "रिटर्न स्वीकृत", a_return_reject: "रिटर्न अस्वीकृत", a_return_receive: "रिटर्न प्राप्त",
+  a_return_refund: "रिटर्न रिफंड", a_return_close: "रिटर्न बंद", a_review_hide: "समीक्षा छिपाई",
+  a_review_restore: "समीक्षा पुनर्स्थापित", a_review_delete: "समीक्षा हटाई", a_review_flag: "समीक्षा फ़्लैग",
+  a_review_unflag: "समीक्षा अनफ़्लैग", a_qa_remove: "प्रश्न हटाया", a_qa_flag: "प्रश्न फ़्लैग",
+  a_offer_flag: "लिस्टिंग फ़्लैग", a_offer_unflag: "लिस्टिंग अनफ़्लैग", a_risk_flag: "जोखिम फ़्लैग",
+  a_risk_reviewing: "जोखिम समीक्षा रत", a_risk_dismissed: "जोखिम खारिज", a_risk_confirmed: "जोखिम पुष्ट",
+  a_payout_create: "पेआउट बना", a_payout_pay: "पेआउट भुगतान", a_payout_cancel: "पेआउट रद्द",
+  a_seller_kyc_verified: "KYC सत्यापित", a_seller_kyc_rejected: "KYC अस्वीकृत", a_seller_kyc_pending: "KYC लंबित",
+  a_seller_suspend: "विक्रेता निलंबित", a_seller_activate: "विक्रेता सक्रिय",
+  a_seller_commission: "कमीशन ओवरराइड", a_dealer_message: "विक्रेता संदेश",
+  a_announcement_create: "घोषणा बनी", a_announcement_activate: "घोषणा चालू",
+  a_announcement_deactivate: "घोषणा बंद", a_announcement_delete: "घोषणा हटाई",
+  a_commission_backfill: "बही बैकफ़िल",
+  ent_return: "रिटर्न", ent_payout: "पेआउट", ent_risk: "जोखिम", ent_announcement: "घोषणा",
+  ent_qa: "प्रश्न", ent_commission: "कमीशन", ent_review: "समीक्षा",
 },
 mr: {
   app: "अ‍ॅडमिन",
@@ -236,6 +376,76 @@ mr: {
   qty: "प्रमाण", unit_price: "दर", amount: "रक्कम", inv_status: "स्थिती",
   products_exports: "उत्पादने", confirm_bulk: "{n} निवडलेल्या उत्पादनांवर {a} लागू करायचे?",
   no_offers: "अजून ऑफर नाही — पहिली विक्रेता ऑफर जोडा.", all_cond: "सर्व स्थिती",
+  /* ---- v5: operations console ---- */
+  nav_ops: "कारभार", nav_fin: "वित्त", nav_cat: "कॅटलॉग", nav_part: "भागीदार", nav_gro: "ग्रोथ",
+  nav_returns: "रिटर्न", nav_risk: "धोका", nav_moderation: "मॉडरेशन", nav_finance: "पेआउट व कमिशन",
+  nav_announcements: "घोषणा",
+  sub_returns: "सर्व विक्रेत्यांचे रिटर्न व RTO निर्णय", sub_risk: "फ्रॉड व असामान्यता तपासणी",
+  sub_moderation: "फ्लॅग केलेल्या समीक्षा, प्रश्न व लिस्टिंग", sub_finance: "सेटलमेंट रांग, पेआउट रन, कमिशन खाते",
+  sub_announcements: "विक्रेते व ग्राहकांना संदेश पाठवा",
+  kpi_comm: "कमिशन", kpi_take: "टेक रेट", kpi_due: "विक्रेत्यांना देय", kpi_gmv: "डिलिव्हरी GMV",
+  kpi_payouts: "प्रोसेसिंग पेआउट", custom: "कस्टम", apply_range: "लागू करा",
+  todo_kyc: "KYC प्रलंबित", todo_returns: "रिटर्न खुले", todo_risk: "धोका फ्लॅग", todo_flags: "फ्लॅग सामग्री",
+  top_sellers: "टॉप विक्रेते (कालावधी)", vs_prev: "आधीच्या कालावधीशी",
+  ret_t: "रिटर्न व RTO", ret_open: "खुले", ret_value: "खुली रक्कम", ret_kind: "प्रकार", ret_reason: "कारण",
+  ret_requested: "विनंतीकृत", ret_approved: "मंजूर", ret_received: "प्राप्त", ret_refunded: "परतावा",
+  ret_rejected: "नाकारले", ret_closed: "बंद", ret_arbitrate: "निर्णय", ret_note: "अ‍ॅडमिन टिप्पणी",
+  ret_note_ph: "टाइमलाइन आणि विक्रेत्यासाठी टिप्पणी", ret_refund_amt: "परतावा रक्कम ₹",
+  ret_approve: "मंजूर करा", ret_reject: "नकारा", ret_receive: "प्राप्त चिन्हित", ret_refund: "परतावा", ret_close: "बंद करा",
+  ret_return: "रिटर्न", ret_rto: "RTO", ret_customer: "खरेदीदार",
+  risk_t: "धोका व फ्रॉड", risk_open: "खुला", risk_reviewing: "तपासणीत", risk_confirmed: "पुष्ट",
+  risk_dismissed: "रद्द", risk_severity: "तीव्रता", risk_reason: "कारण", risk_flag_new: "फ्लॅग", kind: "प्रकार",
+  risk_order: "ऑर्डर", risk_seller: "विक्रेता", risk_customer: "ग्राहक", risk_review: "समीक्षा", risk_part: "प्रश्न", risk_offer: "लिस्टिंग",
+  risk_start: "तपासणी सुरू", risk_confirm: "पुष्टी", risk_dismiss: "रद्द", risk_note: "टिप्पणी",
+  risk_entity: "घटक", risk_by: "कोणी", risk_when: "केव्हा", risk_none: "कोणताही फ्लॅग नाही — सर्व ठीक",
+  mod_t: "मॉडरेशन", mod_reviews: "समीक्षा", mod_qa: "प्रश्न", mod_listings: "लिस्टिंग",
+  mod_flagged_only: "फक्त फ्लॅग केलेले", mod_hide: "लपवा", mod_restore: "पुनर्स्थापित", mod_remove: "काढा",
+  mod_unflag: "अनफ्लॅग", mod_flag: "फ्लॅग", mod_reason: "कारण", mod_flagged: "फ्लॅग",
+  mod_visible: "दिसते", mod_hidden: "लपवले", mod_confirm_remove: "हे कायमचे काढून टाकायचे?",
+  fin_t: "पेआउट व कमिशन", fin_queue: "सेटलमेंट रांग", fin_runs: "पेआउट रन", fin_ledger: "कमिशन खाते",
+  fin_create_payout: "पेआउट तयार करा", fin_pay: "भरले चिन्हित", fin_cancel: "रद्द", fin_utr: "बँक UTR / संदर्भ",
+  fin_utr_ph: "बँक स्टेटमेंटमधील UTR", fin_oldest: "सर्वात जुने", fin_bank_ready: "बँक तपशील", fin_ready: "तयार",
+  fin_missing: "गहाळ", fin_items: "घटक", fin_gross: "एकूण", fin_commission: "कमिशन",
+  fin_gateway: "गेटवे शुल्क", fin_net: "शुद्ध देय", fin_rate: "दर", fin_status: "स्थिती",
+  fin_payout_no: "पेआउट #", fin_paid_on: "भरल्याची तारीख", fin_created: "तयार", fin_processing: "प्रोसेसिंग",
+  fin_paid: "भरले", fin_cancelled: "रद्द", fin_accrued: "जमा", fin_reversed: "उलट",
+  fin_month: "महिना", fin_all_sellers: "सर्व विक्रेते", fin_backfill: "खाते बॅकफिल", fin_backfill_hint:
+    "खात्यापूर्वी डिलिव्हर झालेल्या ऑर्डरच्या कमिशन ओळी तयार करते (पुन्हा चालवण्यायोग्य).",
+  fin_queue_empty: "काहीही पात्र नाही — डिलिव्हरीनंतर ७ दिवसांनी सेटलमेंट इथे येतात",
+  fin_confirm_pay: "हा पेआउट भरला चिन्हित करायचा?", fin_confirm_cancel: "हा पेआउट रद्द करायचा? ओळी रांगेत परत येतील.",
+  kyc_t: "KYC तपासणी", kyc_verified: "सत्यापित", kyc_pending: "प्रलंबित", kyc_rejected: "नाकारले",
+  kyc_verify: "KYC सत्यापित", kyc_reject: "नकार", kyc_repend: "प्रलंबित करा", kyc_note: "तपासणी टिप्पणी",
+  kyc_gstin: "GSTIN", kyc_pan: "PAN", kyc_bank: "बँक", kyc_acct: "खाते", kyc_ifsc: "IFSC", kyc_upi: "UPI",
+  kyc_masked: "लपवलेले", kyc_ok_gstin: "GSTIN स्वरूप वैध", kyc_bad_gstin: "GSTIN स्वरूप अवैध",
+  kyc_ok_pan: "PAN स्वरूप वैध", kyc_bad_pan: "PAN स्वरूप अवैध", kyc_ok_ifsc: "IFSC स्वरूप वैध", kyc_bad_ifsc: "IFSC स्वरूप अवैध",
+  kyc_no_docs: "अजून व्यवसाय तपशील जमा नाहीत", kyc_hint: "सत्यापनाने स्टोरफ्रंट “verified” बॅजही लागतो.",
+  comm_rate: "कमिशन %", comm_rate_ph: "रिकामे = प्लॅटफॉर्म डिफॉल्ट", comm_override: "ओव्हरराइड",
+  suspend: "निलंबित", unsuspend: "सक्रिय", suspended: "निलंबित",
+  confirm_suspend: "विक्रेता निलंबित करायचा? लिस्टिंग लपतील, ऑर्डर थांबतील, लॉगिन बंद.",
+  msg_dealer: "विक्रेत्याला संदेश", msg_title: "विषय", msg_body: "संदेश", msg_sent: "संदेश विक्रेत्याकडे पाठवला.",
+  an_t: "घोषणा", an_new: "नवीन घोषणा", an_title: "शीर्षक", an_body: "संदेश",
+  an_audience: "श्रोते", an_customers: "ग्राहक", an_dealers: "विक्रेते", an_all: "सर्वांना",
+  an_active: "सक्रिय", an_inactive: "निष्क्रिय", an_broadcast: "प्रसारण", an_delivered: "विक्रेत्यांपर्यंत पोहोचले",
+  an_expires: "समाप्ती (ऐच्छिक)", an_created: "तयार केली",
+  an_confirm_off: "घोषणा निष्क्रिय करायची? ग्राहक बॅनर बघणे बंद करतील.",
+  s_commission: "प्लॅटफॉर्म कमिशन %", s_gateway: "गेटवे शुल्क % (प्रीपेड)", s_cod_flag: "COD ऑर्डर फ्लॅग मर्यादा ₹",
+  s_velocity: "वेग फ्लॅग: ऑर्डर / २४ तास", s_gouge: "किंमत तपासणी मर्यादा (× MRP)", s_econ_hint:
+    "मार्केटप्लेस अर्थशास्त्र — कमिशन सेटलमेंट खाते तयार करते; धोका मर्यादा ऑटो-फ्लॅग चालवतात.",
+  a_return_approve: "रिटर्न मंजूर", a_return_reject: "रिटर्न नाकारला", a_return_receive: "रिटर्न प्राप्त",
+  a_return_refund: "रिटर्न परतावा", a_return_close: "रिटर्न बंद", a_review_hide: "समीक्षा लपवली",
+  a_review_restore: "समीक्षा पुनर्स्थापित", a_review_delete: "समीक्षा काढली", a_review_flag: "समीक्षा फ्लॅग",
+  a_review_unflag: "समीक्षा अनफ्लॅग", a_qa_remove: "प्रश्न काढला", a_qa_flag: "प्रश्न फ्लॅग",
+  a_offer_flag: "लिस्टिंग फ्लॅग", a_offer_unflag: "लिस्टिंग अनफ्लॅग", a_risk_flag: "धोका फ्लॅग",
+  a_risk_reviewing: "धोका तपासणीत", a_risk_dismissed: "धोका रद्द", a_risk_confirmed: "धोका पुष्ट",
+  a_payout_create: "पेआउट तयार", a_payout_pay: "पेआउट भरला", a_payout_cancel: "पेआउट रद्द",
+  a_seller_kyc_verified: "KYC सत्यापित", a_seller_kyc_rejected: "KYC नाकारले", a_seller_kyc_pending: "KYC प्रलंबित",
+  a_seller_suspend: "विक्रेता निलंबित", a_seller_activate: "विक्रेता सक्रिय",
+  a_seller_commission: "कमिशन ओव्हरराइड", a_dealer_message: "विक्रेत्याला संदेश",
+  a_announcement_create: "घोषणा तयार", a_announcement_activate: "घोषणा सुरू",
+  a_announcement_deactivate: "घोषणा बंद", a_announcement_delete: "घोषणा काढली",
+  a_commission_backfill: "खाते बॅकफिल",
+  ent_return: "रिटर्न", ent_payout: "पेआउट", ent_risk: "धोका", ent_announcement: "घोषणा",
+  ent_qa: "प्रश्न", ent_commission: "कमिशन", ent_review: "समीक्षा",
 }
 };
 
@@ -322,24 +532,38 @@ function dFull(s)  { const d = new Date(String(s).replace(" ", "T") + (String(s)
 const NAV = [
   { group: "nav_over" },
   { id: "dash",     icon: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>' },
-  { group: "nav_manage" },
+  { group: "nav_ops" },
   { id: "orders",   icon: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/>' },
+  { id: "returns",  icon: '<path d="M3 7v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7"/><path d="M1 4h9l2 3h11"/><path d="m10 12 2 2 4-4"/>' },
+  { id: "risk",     icon: '<path d="M12 2 3 7v6c0 5 4 8 9 9 5-1 9-4 9-9V7Z"/><path d="M12 8v4M12 15.5h.01"/>' },
+  { id: "moderation", icon: '<path d="M4 20h16M6 16V9M12 16V5M18 16v-5"/>' },
+  { group: "nav_fin" },
+  { id: "finance",  icon: '<path d="M3 7h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M3 13h18"/>' },
+  { group: "nav_cat" },
   { id: "products", icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5M12 21v-8"/>' },
+  { group: "nav_part" },
   { id: "sellers",  icon: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>' },
-  { id: "coupons",  icon: '<path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-6Z"/><path d="M13 5v14" stroke-dasharray="2 2"/>' },
   { id: "customers",icon: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>' },
+  { group: "nav_gro" },
+  { id: "coupons",  icon: '<path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-6Z"/><path d="M13 5v14" stroke-dasharray="2 2"/>' },
+  { id: "announcements", icon: '<path d="m3 11 18-6v14L3 13Z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>' },
   { group: "nav_system" },
   { id: "settings", icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>' },
   { id: "log",      icon: '<path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/>' },
 ];
-const SUBS = { dash: "sub_dash", orders: "sub_orders", products: "sub_products", sellers: "sub_sellers", coupons: "sub_coupons", customers: "sub_customers", settings: "sub_settings", log: "sub_log" };
+const SUBS = { dash: "sub_dash", orders: "sub_orders", returns: "sub_returns", risk: "sub_risk",
+               moderation: "sub_moderation", finance: "sub_finance", products: "sub_products",
+               sellers: "sub_sellers", coupons: "sub_coupons", customers: "sub_customers",
+               announcements: "sub_announcements", settings: "sub_settings", log: "sub_log" };
 
 let TODO_COUNTS = {};
 function renderSidebar() {
   let h = "";
   for (const n of NAV) {
     if (n.group) { h += `<div class="sb-group">${esc(t(n.group))}</div>`; continue; }
-    const cnt = (n.id === "orders" && TODO_COUNTS.placed) ? `<span class="cnt">${TODO_COUNTS.placed}</span>` : "";
+    const cntOf = { orders: TODO_COUNTS.placed, returns: TODO_COUNTS.returns_open, risk: TODO_COUNTS.risk_open,
+                    sellers: TODO_COUNTS.kyc_pending, moderation: TODO_COUNTS.flagged_content }[n.id] || 0;
+    const cnt = cntOf ? `<span class="cnt">${cntOf > 99 ? "99+" : cntOf}</span>` : "";
     h += `<button class="sb-item${ROUTE === n.id ? " on" : ""}" data-r="${n.id}">
       <svg viewBox="0 0 24 24">${n.icon}</svg><span>${esc(t("nav_" + n.id))}</span>${cnt}</button>`;
   }
@@ -377,8 +601,10 @@ function load(tab) {
   ROUTE = tab;
   renderSidebar(); renderTop();
   $("#main").innerHTML = SKELETON;
-  const fn = { dash: viewDash, orders: viewOrders, products: viewProducts, sellers: viewSellers,
-               coupons: viewCoupons, customers: viewCustomers, settings: viewSettings, log: viewLog }[tab];
+  const fn = { dash: viewDash, orders: viewOrders, returns: viewReturns, risk: viewRisk,
+               moderation: viewModeration, finance: viewFinance, products: viewProducts,
+               sellers: viewSellers, coupons: viewCoupons, customers: viewCustomers,
+               announcements: viewAnnouncements, settings: viewSettings, log: viewLog }[tab];
   if (!fn) { location.hash = "#/dash"; return; }
   Promise.resolve().then(fn).catch(e => { $("#main").innerHTML = `<div class="card panel"><div class="err">${esc(t("error_occurred"))}${esc(e.message)}</div></div>`; });
 }
@@ -402,8 +628,15 @@ async function enter() {
   const r = (location.hash || "#/dash").replace(/^#\//, "") || "dash";
   try {
     const s = await apiSoft("/admin/stats");
-    TODO_COUNTS = (s && s.stats && s.stats.todo) || {};
-    renderSidebar();
+    if (s && s.stats) {
+      TODO_COUNTS = Object.assign({}, s.stats.todo || {});
+      const g = s.stats.governance || {};
+      TODO_COUNTS.returns_open = g.returns_open || 0;
+      TODO_COUNTS.risk_open = g.risk_open || 0;
+      TODO_COUNTS.kyc_pending = g.kyc_pending || 0;
+      TODO_COUNTS.flagged_content = (g.reviews_flagged || 0) + (g.qa_flagged || 0) + (g.offers_flagged || 0);
+      renderSidebar();
+    }
   } catch (e) { /* non-fatal */ }
   load(r);
 }

@@ -199,7 +199,36 @@
     rzp.open();
   }
 
+  /* ---------- v5: platform announcement banner (public, dismissible) ---------- */
+  async function loadAnnouncements() {
+    const bar = document.getElementById("annBar");
+    if (!bar) return;
+    try {
+      const j = await call("/announcements");
+      if (!j.ok || !j.announcements || !j.announcements.length) return;
+      let hidden = [];
+      try { hidden = JSON.parse(localStorage.getItem("fd_ann_hide") || "[]"); } catch (e) {}
+      const list = j.announcements.filter(a => !hidden.includes(a.id)).slice(0, 2);
+      if (!list.length) return;
+      bar.hidden = false;
+      bar.innerHTML = list.map(a => `
+        <div class="ann-item" data-ann="${a.id}">
+          <span class="ann-t">📣 ${esc(a.title)}</span>
+          <span class="ann-b">${esc(a.body)}</span>
+          <button class="ann-x" data-ann-x="${a.id}" data-i18n-aria="ann_close" aria-label="${t("ann_close")}">✕</button>
+        </div>`).join("");
+      bar.querySelectorAll("[data-ann-x]").forEach(b => b.addEventListener("click", () => {
+        const id = +b.dataset.annX;
+        if (!hidden.includes(id)) hidden.push(id);
+        localStorage.setItem("fd_ann_hide", JSON.stringify(hidden));
+        const item = bar.querySelector('[data-ann="' + id + '"]');
+        if (item) item.remove();
+        if (!bar.children.length) bar.hidden = true;
+      }));
+    } catch (e) { /* static hosting / API down: no banner */ }
+  }
+
   /* ---------- boot ---------- */
   installOverrides();
-  if (BASE) hydrate();
+  if (BASE) { hydrate(); loadAnnouncements(); }
 })();

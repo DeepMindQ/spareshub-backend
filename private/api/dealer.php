@@ -21,6 +21,7 @@ function current_dealer(): ?array {
 function require_dealer(): array {
     $d = current_dealer();
     if (!$d) fail('unauthorized', 401);
+    if (!empty($d['suspended']) && (int)$d['suspended']) fail('account_suspended', 403);   /* v5 */
     return $d;
 }
 function dealer_public(array $s): array {
@@ -32,7 +33,8 @@ function dealer_public(array $s): array {
             'gstin' => $s['gstin'] ?? null, 'pan' => $s['pan'] ?? null,
             'bank_name' => $s['bank_name'] ?? null, 'bank_acct' => $s['bank_acct'] ?? null,
             'bank_ifsc' => $s['bank_ifsc'] ?? null, 'upi_id' => $s['upi_id'] ?? null,
-            'vacation' => (int)($s['vacation'] ?? 0) ? true : false, 'shop_tag' => $s['shop_tag'] ?? null];
+            'vacation' => (int)($s['vacation'] ?? 0) ? true : false, 'shop_tag' => $s['shop_tag'] ?? null,
+            'kyc_status' => (string)($s['kyc_status'] ?? 'pending'), 'kyc_note' => $s['kyc_note'] ?? null];
 }
 
 /* dealer notification (never blocks the calling operation) */
@@ -64,6 +66,7 @@ function api_dealer_login(): void {
     $st->execute([$email]);
     $s = $st->fetch();
     if (!$s || empty($s['password_hash']) || !password_verify($pass, (string)$s['password_hash'])) fail('bad_credentials', 401);
+    if (!empty($s['suspended']) && (int)$s['suspended']) fail('account_suspended', 403);   /* v5 */
     ok_out(['token' => jwt_sign(['sid' => (string)$s['id'], 'scope' => 'dealer']),
             'dealer' => dealer_public($s)]);
 }
@@ -272,14 +275,16 @@ function api_dealer_offer_save(): void {
             ->execute([$price, $stock, $eta, $preorder, $low_th, $wty, (int)$ex['id']]);
         dealer_log('dealer_offer_update', 'part', $pid, "$cond → ₹$price, stock $stock");
         dealer_check_undercut($pid, $cond, $sid, $price);
-        ok_out(['offer_id' => (int)$ex['id'], 'updated' => true]);
+        $gouge = function_exists('gouge_check_offer') ? gouge_check_offer($pid, $sid, $cond) : null;
+        ok_out(['offer_id' => (int)$ex['id'], 'updated' => true, 'flagged' => $gouge !== null, 'flag_reason' => $gouge]);
     } else {
         $pdo->prepare('INSERT INTO offers (part_id, seller_id, cond, price, stock, eta, wty, preorder, low_th) VALUES (?,?,?,?,?,?,?,?,?)')
             ->execute([$pid, $sid, $cond, $price, $stock, $eta, $wty, $preorder, $low_th]);
         $newId = (int)$pdo->lastInsertId();   // capture BEFORE dealer_log() inserts admin_log rows
         dealer_log('dealer_offer_create', 'part', $pid, "$cond @ ₹$price");
         dealer_check_undercut($pid, $cond, $sid, $price);
-        ok_out(['offer_id' => $newId, 'created' => true]);
+        $gouge = function_exists('gouge_check_offer') ? gouge_check_offer($pid, $sid, $cond) : null;
+        ok_out(['offer_id' => $newId, 'created' => true, 'flagged' => $gouge !== null, 'flag_reason' => $gouge]);
     }
 }
 
@@ -499,6 +504,14 @@ function dealer_payout_rows(PDO $pdo, string $sid): array {
     $st->execute([$sid]);
     $myQ = $pdo->prepare('SELECT price, qty FROM order_items WHERE order_id = ? AND seller_id = ?');
     $evQ = $pdo->prepare("SELECT status, created_at FROM order_events WHERE order_id = ? ORDER BY id");
+    /* v5: ledger-backed truth — orders already settled through a payout run show
+       the real payout date instead of the computed T+7 estimate */
+    $ledger = [];
+    try {
+        $lq = $pdo->prepare("SELECT order_id, status, paid_at, payout_id FROM commission_ledger WHERE seller_id = ? AND kind = 'order'");
+        $lq->execute([$sid]);
+        foreach ($lq->fetchAll() as $l) $ledger[(int)$l['order_id']] = $l;
+    } catch (Throwable $e) { /* pre-v5 DB */ }
     $rows = [];
     foreach ($st->fetchAll() as $o) {
         $myQ->execute([$o['id'], $sid]);
@@ -520,6 +533,13 @@ function dealer_payout_rows(PDO $pdo, string $sid): array {
         } else {
             $status = 'in_transit';
             $date = $shippedAt ? gmdate('d M Y', strtotime((string)$shippedAt . ' UTC') + 10 * 86400) : '—';
+        }
+        $led = $ledger[(int)$o['id']] ?? null;
+        if ($led && (string)$led['status'] === 'paid') {
+            $status = 'paid';
+            $date = $led['paid_at'] ? gmdate('d M Y', strtotime((string)$led['paid_at'] . ' UTC')) : $date;
+        } elseif ($led && (string)$led['status'] === 'accrued') {
+            $status = $o['order_status'] === 'delivered' ? 'processing' : $status;
         }
         $rows[] = ['payout_no' => 'S-' . $o['id'], 'order_no' => $o['order_no'], 'order_status' => $o['order_status'],
                    'date' => $o['created_at'], 'pay' => $o['payment_method'], 'gross' => round($gross, 2),
@@ -1034,6 +1054,7 @@ function api_dealer_business(): void {
             'bank_name' => $d['bank_name'] ?? null, 'bank_acct' => $d['bank_acct'] ?? null,
             'bank_ifsc' => $d['bank_ifsc'] ?? null, 'upi_id' => $d['upi_id'] ?? null,
             'shop_tag' => $d['shop_tag'] ?? null,
+            'kyc_status' => (string)($d['kyc_status'] ?? 'pending'), 'kyc_note' => $d['kyc_note'] ?? null,
         ]]);
         return;
     }
@@ -1051,13 +1072,23 @@ function api_dealer_business(): void {
                'upi_id' => trim((string)($in['upi_id'] ?? '')), 'shop_tag' => trim((string)($in['shop_tag'] ?? ''))];
     foreach (['phone' => 20, 'addr' => 255, 'bank_name' => 120, 'bank_acct' => 34, 'upi_id' => 80, 'shop_tag' => 160] as $k => $max)
         if (mb_strlen((string)$fields[$k]) > $max) fail('too_long', 422);
+    /* v5: changing GST/PAN/bank details after verification re-opens KYC */
+    $kycReset = false;
+    if ((string)($d['kyc_status'] ?? '') === 'verified') {
+        foreach (['gstin', 'pan', 'bank_name', 'bank_acct', 'bank_ifsc', 'upi_id'] as $k)
+            if (($fields[$k] ?: null) !== ($d[$k] ?? null)) { $kycReset = true; break; }
+        if ($kycReset) {
+            $pdo->prepare("UPDATE sellers SET kyc_status = 'pending', kyc_note = ? WHERE id = ?")
+                ->execute(['Business details changed on ' . now_utc() . ' — re-verification required', $d['id']]);
+        }
+    }
     $pdo->prepare('UPDATE sellers SET gstin = ?, pan = ?, phone = ?, addr = ?, bank_name = ?, bank_acct = ?, bank_ifsc = ?, upi_id = ?, shop_tag = ? WHERE id = ?')
         ->execute([$fields['gstin'] ?: null, $fields['pan'] ?: null, $fields['phone'] ?: null, $fields['addr'] ?: null,
                    $fields['bank_name'] ?: null, $fields['bank_acct'] ?: null, $fields['bank_ifsc'] ?: null,
                    $fields['upi_id'] ?: null, $fields['shop_tag'] ?: null, $d['id']]);
-    dealer_log('dealer_business_update', 'seller', $d['id'], 'GST/bank profile');
+    dealer_log('dealer_business_update', 'seller', $d['id'], 'GST/bank profile' . ($kycReset ? ' (KYC re-opened)' : ''));
     $st = $pdo->prepare('SELECT * FROM sellers WHERE id = ?'); $st->execute([$d['id']]);
-    ok_out(['dealer' => dealer_public($st->fetch())]);
+    ok_out(['dealer' => dealer_public($st->fetch()), 'kyc_reopened' => $kycReset]);
 }
 
 /* ---------- POST /api/dealer/vacation  {on: bool} ---------- */

@@ -25,6 +25,7 @@ VIEWS.shop = function (r) {
           <span class="dot">•</span> ${t("shop_ret")}: <b>${sl.ret != null ? sl.ret + "%" : "—"}</b>
           <span class="dot">•</span> ${t("shop_resp").replace("{n}", sl.resp || 2)}
           ${sl.plan ? `<span class="chip c-sal">${esc(sl.plan)}</span>` : ""}
+          ${sl.kyc_verified ? `<span class="chip c-oes">🛡 ${t("kyc_v")}</span>` : ""}
         </div>
         ${sl.spec ? `<p class="sh-spec">${esc(sl.spec)}</p>` : ""}
         ${sl.shop_tag ? `<p class="sh-spec">“${esc(sl.shop_tag)}”</p>` : ""}

@@ -21,7 +21,9 @@ function api_bootstrap(): void {
                       'rating' => (float)$s['rating'], 'orders' => $s['orders_count'], 'ret' => (float)$s['ret'],
                       'verified' => (bool)$s['verified'], 'since' => (int)$s['since_year'], 'resp' => (int)$s['resp'],
                       'plan' => $s['plan'], 'spec' => $s['spec'],
-                      'vacation' => (bool)$s['vacation'], 'shop_tag' => $s['shop_tag']];
+                      'vacation' => (bool)$s['vacation'], 'shop_tag' => $s['shop_tag'],
+                      'suspended' => (bool)($s['suspended'] ?? 0),
+                      'kyc_verified' => ((string)($s['kyc_status'] ?? '')) === 'verified'];
 
     $coupons = [];
     foreach ($pdo->query('SELECT * FROM coupons WHERE is_active = 1') as $c) {
@@ -36,7 +38,8 @@ function api_bootstrap(): void {
     }
 
     $parts = [];
-    $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name FROM offers o LEFT JOIN sellers s ON s.id = o.seller_id WHERE o.part_id = ? ORDER BY o.price');
+    $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name FROM offers o LEFT JOIN sellers s ON s.id = o.seller_id
+                          WHERE o.part_id = ? AND COALESCE(s.suspended, 0) = 0 ORDER BY o.price');
     $stF = $pdo->prepare('SELECT brand, model FROM fitment WHERE part_id = ?');
     foreach ($pdo->query('SELECT * FROM parts WHERE is_active = 1 ORDER BY id') as $p) {
         $stO->execute([$p['id']]);
@@ -119,7 +122,8 @@ function api_product_detail(string $id): void {
     $p = $st->fetch();
     if (!$p) fail('not_found', 404);
     $offers = [];
-    $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name, s.rating AS seller_rating FROM offers o LEFT JOIN sellers s ON s.id = o.seller_id WHERE o.part_id = ? ORDER BY o.price');
+    $stO = $pdo->prepare('SELECT o.*, s.name AS seller_name, s.rating AS seller_rating FROM offers o LEFT JOIN sellers s ON s.id = o.seller_id
+                          WHERE o.part_id = ? AND COALESCE(s.suspended, 0) = 0 ORDER BY o.price');
     $stO->execute([$id]);
     foreach ($stO->fetchAll() as $o)
         $offers[] = ['seller' => $o['seller_id'], 'seller_name' => $o['seller_name'], 'cond' => $o['cond'],
@@ -147,10 +151,11 @@ function api_product_detail(string $id): void {
 function api_shop(string $sid): void {
     require_method('GET');
     $pdo = db();
-    $st = $pdo->prepare('SELECT id, name, type, city, rating, orders_count, ret, verified, since_year, resp, plan, spec, vacation, shop_tag FROM sellers WHERE id = ?');
+    $st = $pdo->prepare('SELECT id, name, type, city, rating, orders_count, ret, verified, since_year, resp, plan, spec, vacation, shop_tag, kyc_status, suspended FROM sellers WHERE id = ?');
     $st->execute([trim($sid)]);
     $s = $st->fetch();
     if (!$s) fail('not_found', 404);
+    if (!empty($s['suspended']) && (int)$s['suspended']) fail('not_found', 404);   /* v5: suspended shops are unreachable */
     $of = $pdo->prepare("SELECT f.part_id, f.cond, f.price, f.stock, f.eta, f.preorder, p.name, p.img, p.cat, p.rating
                          FROM offers f JOIN parts p ON p.id = f.part_id
                          WHERE f.seller_id = ? AND p.is_active = 1
@@ -172,9 +177,28 @@ function api_shop(string $sid): void {
         'verified' => (int)$s['verified'] ? true : false, 'since' => $s['since_year'],
         'resp' => $s['resp'], 'plan' => $s['plan'], 'spec' => $s['spec'],
         'vacation' => (int)$s['vacation'] ? true : false, 'shop_tag' => $s['shop_tag'],
+        'kyc_verified' => ((string)($s['kyc_status'] ?? '')) === 'verified',
         'reviews_count' => $revCount, 'reviews_avg' => round($revAvg, 1),
         'listings_count' => count($offers),
     ], 'offers' => $offers]);
+}
+
+/* ---------- GET /api/announcements — public active announcements (v5) ---------- */
+function api_announcements(): void {
+    require_method('GET');
+    $pdo = db();
+    try {
+        $st = $pdo->query("SELECT id, title, body, audience, created_at, expires_at FROM announcements
+                           WHERE active = 1 AND audience IN ('customers','all')
+                             AND (expires_at IS NULL OR expires_at = '' OR expires_at > '" . now_utc() . "')
+                           ORDER BY id DESC LIMIT 5");
+        $rows = [];
+        foreach ($st->fetchAll() as $a)
+            $rows[] = ['id' => (int)$a['id'], 'title' => $a['title'], 'body' => $a['body'], 'at' => $a['created_at']];
+        ok_out(['announcements' => $rows]);
+    } catch (Throwable $e) {
+        ok_out(['announcements' => []]);   /* pre-v5 database: no banner */
+    }
 }
 
 /* ---------- GET /api/reviews/{part_id} — public visible reviews ---------- */

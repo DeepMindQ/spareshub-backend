@@ -216,34 +216,79 @@ It cancels online orders unpaid for 60+ minutes (restores stock) and cleans old 
 | Clean URLs 404 | ensure `.htaccess` uploaded (File Manager → Settings → show hidden files) |
 | Razorpay popup doesn't open | check keys in config.php and browser console for errors |
 
-## Daily operations (Admin console v2)
+## Daily operations (Admin console v5 — marketplace operations console)
 
 Sign in at `https://yourdomain.com/admin/`. UI language: EN / हिंदी / मराठी (sidebar toggle).
 
-- **Dashboard** — KPI cards for 7/30/90-day windows with deltas, revenue + orders
-  chart (SVG), category mix, top sellers, and a "needs attention" panel
-  (orders to confirm, COD to collect, out-of-stock, expiring coupons).
+- **Dashboard** — two KPI rows: storefront (revenue / orders / AOV / new
+  customers / COD / stock) **and marketplace finance** (commission, take rate,
+  payable-to-sellers, delivered GMV, payouts in flight); revenue + orders +
+  commission chart; custom date range with previous-period comparison; a
+  "needs attention" board that now includes KYC pending, open returns, risk
+  flags and flagged content; top-sellers leaderboard with KYC status.
 - **Orders** — search + status/payment/date filters + pagination; order drawer with
-  per-seller item groups, timeline; update status (cancel restores stock), mark COD
-  paid/refunded, add courier + tracking number, internal notes, print tax invoice,
-  export CSV.
-- **Products** — thumbnails, category/status filters, pagination, bulk
-  activate/deactivate, image picker from the store library, and a per-product
-  **offers manager** (multiple sellers × condition × price × stock × ETA).
-- **Sellers** — full add/edit (city, rating, plan, verification) with marketplace
-  stats (offers, parts, revenue share).
-- **Coupons** — create **and edit** percentage / flat / free-shipping coupons with
-  validity windows, usage limits and EN/HI/MR labels; one-click deactivate.
-- **Customers** — search, order history + saved addresses, block/unblock
-  (blocked users cannot log in).
-- **Settings** — shipping/bulky/remote fees, free-shipping threshold, COD
-  on/off, support contacts — applied to new checkouts immediately.
-- **Activity log** — who changed what and when (orders, products, offers,
-  sellers, coupons, customers, settings).
+  per-seller item groups, timeline; update status (cancel restores stock; marking
+  delivered materializes the commission ledger), mark COD paid/refunded, add
+  courier + tracking number, internal notes, print tax invoice, export CSV.
+- **Returns & RTO (new)** — cross-seller arbitration queue: force transitions
+  (approve / reject / receive / refund / close) with notes, custom refund amounts
+  (books a negative ledger adjustment automatically), dealer notified, export CSV.
+- **Risk & fraud (new)** — triage board for auto-raised flags (high-value COD,
+  customer order velocity, price gouging) and manual flags on any entity;
+  reviewing → confirmed / dismissed workflow; confirming an order flag annotates
+  its timeline.
+- **Moderation (new)** — flagged reviews / questions / listings queues;
+  hide, restore, remove, unflag. Hiding a review instantly recomputes the part's
+  public rating.
+- **Payouts & Commission (new)** — T+7 settlement queue per seller (with KYC +
+  bank readiness), payout runs with bank UTR, cancel/release, and the full
+  commission ledger browser (month / seller / status filters, per-seller rollup,
+  backfill for historical orders, CSV exports).
+- **Sellers** — full add/edit plus **KYC review drawer** (GSTIN/PAN/IFSC format
+  checks, masked account numbers, verify / reject / reset with notes),
+  **commission override** per seller, **suspend / activate** (suspension hides
+  listings marketplace-wide, blocks their cart items and dealer login), and
+  **direct dealer messaging**.
+- **Products** — thumbnails, filters, image picker, offers manager (now with
+  automatic price-gouging flags when a price is > 1.5× MRP or < 30% MRP).
+- **Coupons** — create **and edit** percentage / flat / free-shipping coupons.
+- **Announcements (new)** — broadcast banners to customers (storefront strip)
+  or dealers (notification centre), with expiry dates and one-click deactivate.
+- **Customers** — search, order history, block/unblock.
+- **Settings** — fees, COD toggle, support contacts **plus marketplace
+  economics**: platform commission %, gateway fee %, COD flag threshold, order
+  velocity threshold, price-review multiple.
+- **Activity log** — every action above is audited (admin, entity, detail, time).
 
-An upgrade SQL for manual phpMyAdmin migration is at `private/upgrade-v2.sql`
-and `private/upgrade-v3.sql` (only needed if you do NOT re-run seed.php after
-uploading this version).
+Upgrade SQL for manual phpMyAdmin migration: `private/upgrade-v2.sql`,
+`upgrade-v3.sql`, `upgrade-v4.sql`, `upgrade-v5.sql` (only needed if you do NOT
+re-run seed.php after uploading this version — the seeder self-upgrades).
+
+## What's new in v5 (backend + business logic)
+
+- **Database** — 4 new tables (`commission_ledger`, `payouts`, `risk_flags`,
+  `announcements`), seller columns `kyc_status / kyc_note / commission_pct /
+  suspended`, moderation flags on reviews / Q&A / listings. `seed.php`
+  self-upgrades existing installs (v2 → v5); manual migration SQL at
+  `private/upgrade-v5.sql`.
+- **Commission engine** — the ledger materializes automatically when an order is
+  marked delivered (per seller, at the seller's effective rate: override →
+  platform setting → config). Cancelling reverses accrued rows; refunded returns
+  book negative adjustments, so seller dues are always exact.
+- **Payout operations** — T+7 eligible queue, payout runs with bank UTR, ledger
+  marked paid, dealers notified; the dealer portal payout view reflects real
+  paid dates.
+- **Seller governance** — KYC workflow with format validation and automatic
+  re-verification when GST/bank details change; suspension enforced across dealer
+  login (403), catalog, cart and public shop page (404).
+- **Risk automation** — checkout raises flags for high-value COD and order
+  velocity; listing saves run price-gouging detection; everything lands in the
+  admin Risk board.
+- **Announcements** — public `GET /api/announcements` powers a dismissible
+  storefront banner (persisted per browser); dealer audiences are broadcast into
+  the notification centre.
+- **Storefront** — announcement banner strip, KYC-verified chip on dealer shops,
+  suspended sellers disappear from buy-boxes.
 
 ## Daily operations (Dealer portal v4)
 

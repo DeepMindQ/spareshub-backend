@@ -170,6 +170,38 @@ label span{display:block;color:var(--tx2);font-size:11.5px;font-weight:700;margi
 .chk input{width:auto;accent-color:var(--acc)}
 /* timeline modal bits */
 .sec-t{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:var(--tx2);margin:16px 0 8px}
+/* grid children must be shrinkable: tables scroll inside .tbl-wrap, never the page */
+#dashCols > *, #anCols > *{min-width:0}
+.card.panel{min-width:0}
+.tabs{min-width:0}
+/* tabs (v5) */
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px;border-bottom:1.5px solid var(--line);padding-bottom:0}
+.tabs .tab{background:none;border:0;border-bottom:2.5px solid transparent;color:var(--tx2);font:700 13px Inter;padding:9px 14px;cursor:pointer;display:inline-flex;gap:7px;align-items:center}
+.tabs .tab:hover{color:var(--tx)}
+.tabs .tab.on{color:var(--acc-d);border-bottom-color:var(--acc)}
+.tabs .tcnt{background:var(--acc-bg);color:var(--acc-d);font-size:10.5px;font-weight:800;border-radius:20px;padding:1px 8px}
+/* v5 pills: returns / KYC / risk / ledger */
+.pill.rs_requested{background:var(--blue-bg);color:var(--blue)}
+.pill.rs_approved{background:var(--warn-bg);color:var(--warn)}
+.pill.rs_received{background:var(--acc-bg);color:var(--acc-d)}
+.pill.rs_refunded{background:var(--ok-bg);color:var(--ok)}
+.pill.rs_rejected{background:var(--bad-bg);color:var(--bad)}
+.pill.rs_closed{background:#F0F2F7;color:var(--tx2)}
+.pill.kyc_verified{background:var(--ok-bg);color:var(--ok)}
+.pill.kyc_pending{background:var(--warn-bg);color:var(--warn)}
+.pill.kyc_rejected{background:var(--bad-bg);color:var(--bad)}
+.pill.sev_low{background:#F0F2F7;color:var(--tx2)}
+.pill.sev_medium{background:var(--warn-bg);color:var(--warn)}
+.pill.sev_high{background:var(--bad-bg);color:var(--bad)}
+.pill.rf_open{background:var(--bad-bg);color:var(--bad)}
+.pill.rf_reviewing{background:var(--warn-bg);color:var(--warn)}
+.pill.rf_confirmed{background:var(--acc-bg);color:var(--acc-d)}
+.pill.rf_dismissed{background:#F0F2F7;color:var(--tx3)}
+.pill.fs_processing{background:var(--warn-bg);color:var(--warn)}
+.pill.fs_paid{background:var(--ok-bg);color:var(--ok)}
+.pill.fs_accrued{background:var(--blue-bg);color:var(--blue)}
+.pill.fs_reversed{background:#F0F2F7;color:var(--tx2)}
+.pill.fs_cancelled{background:var(--bad-bg);color:var(--bad)}
 /* responsive */
 .sb-backdrop{display:none;position:fixed;inset:0;background:rgba(10,18,32,.5);z-index:35}
 @media(max-width:960px){
@@ -184,6 +216,9 @@ label span{display:block;color:var(--tx2);font-size:11.5px;font-weight:700;margi
   .toolbar input,.toolbar select{min-width:0;flex:1 1 140px}
   .topbar .sub{display:none}
   .topbar h1{font-size:15px}
+  #dashCols{grid-template-columns:1fr !important}
+  #anCols{grid-template-columns:1fr !important}
+  .tabs .tab{padding:8px 10px;font-size:12.5px}
 }
 @media(max-width:620px){table{min-width:520px}td{padding:8px 7px}th{padding:7px 7px}}
 @media(max-width:480px){#btnStore{display:none}}
@@ -245,8 +280,9 @@ label span{display:block;color:var(--tx2);font-size:11.5px;font-weight:700;margi
 <div id="modalRoot2"></div>
 <div id="toasts"></div>
 
-<script src="admin-core.js?v=2"></script>
-<script src="admin-views.js?v=2"></script>
-<script src="admin-views2.js?v=2"></script>
+<script src="admin-core.js?v=3"></script>
+<script src="admin-views.js?v=3"></script>
+<script src="admin-views2.js?v=3"></script>
+<script src="admin-views3.js?v=3"></script>
 </body>
 </html>
