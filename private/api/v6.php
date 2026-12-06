@@ -411,6 +411,14 @@ function api_admin_shipment_save(): void {
     $tracking = isset($in['tracking_no']) ? trim((string)$in['tracking_no']) : null;
     $note = isset($in['note']) ? trim((string)$in['note']) : null;
     if ($newStatus === 'dispatched' && $tracking !== null && $tracking === '') fail('tracking_required', 422);
+    /* v7.1: an online order that has NOT been paid must never leave the building
+       — dispatch is refused until payment lands (COD parcels dispatch freely,
+       the courier collects the money). Covers dispatched / in_transit /
+       delivered, i.e. every state that implies the parcel moved. */
+    if (in_array($newStatus, ['dispatched', 'in_transit', 'delivered'], true)
+        && (string)$o['payment_method'] !== 'cod' && (string)$o['payment_status'] !== 'paid')
+        fail('payment_pending', 409, ['payment_status' => $o['payment_status'], 'payment_method' => $o['payment_method'],
+                                      'hint' => 'online order is unpaid — mark the payment received first']);
 
     $now = now_utc();
     $sets = ['updated_at = ?', 'updated_by = ?']; $args = [$now, $me['name']];

@@ -486,7 +486,7 @@ VIEWS.order = function (r) {
               <b>${fmt(it.price * it.q)}</b></div>`; }).join("")}
           </div>
           <div class="ship-meta">
-            <div><em>${t("payment")}</em><b>${esc(payLbl)}${sh.pay_status === "refunded" ? " · " + at("ret_refund") : ""}</b></div>
+            <div><em>${t("payment")}</em><b>${esc(payLbl)}${sh.pay_status === "refunded" || sh.pay_status === "part_refunded" ? " · " + (sh.pay_status === "part_refunded" ? "Partially refunded" : at("ret_refund")) : ""}</b></div>
             <div><em>${t("courier")}</em><b>${sh.courier ? esc(sh.courier) : "—"}</b></div>
             <div><em>${t("tracking")}</em><b class="mono">${sh.tracking_no ? esc(sh.tracking_no) : at("ord_no_tracking")}</b></div>
           </div>

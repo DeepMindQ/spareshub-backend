@@ -28,10 +28,11 @@ echo $is_web ? '<pre style="font:13px/1.5 monospace;background:#0A1220;color:#9f
 echo "Fixit Drive DEMO seeder\n=======================\n";
 
 /* ---- wipe commerce tables + previous demo customers ---- */
+$resetAuto = [];   /* MySQL: ALTER TABLE implicitly commits — deferred past the last commit */
 $pdo->beginTransaction();
 foreach (['order_events', 'order_items', 'orders'] as $t) {
     $pdo->exec("DELETE FROM $t");
-    if ($driver === 'mysql') { try { $pdo->exec("ALTER TABLE $t AUTO_INCREMENT = 1"); } catch (Throwable $e) {} }
+    if ($driver === 'mysql') $resetAuto[] = $t;   /* DDL runs after commit (MySQL implicit-commit rule) */
 }
 $pdo->prepare("DELETE FROM users WHERE email LIKE '%@fixitdemo.local'")->execute();
 foreach (['order_shipments', 'catalogue_submissions', 'return_events', 'customer_vehicles', 'addresses'] as $t) {
@@ -99,7 +100,9 @@ $stO = $pdo->prepare('INSERT INTO orders (order_no, user_id, customer_name, phon
                        order_status, courier, tracking_no, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
 $stI = $pdo->prepare('INSERT INTO order_items (order_id, part_id, part_name, oem, seller_id, seller_name, cond, price, qty) VALUES (?,?,?,?,?,?,?,?,?)');
 $stE = $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)');
-$stD = $pdo->prepare('UPDATE offers SET stock = MAX(0, stock - ?) WHERE part_id = ? AND seller_id = ? AND cond = ?');
+/* NB: CASE, not MAX(0, …) — MySQL's MAX() is aggregate-only (scalar max is
+   GREATEST, which SQLite lacks); CASE is portable across both drivers */
+$stD = $pdo->prepare('UPDATE offers SET stock = CASE WHEN stock - ? < 0 THEN 0 ELSE stock - ? END WHERE part_id = ? AND seller_id = ? AND cond = ?');
 $stC = $pdo->prepare('UPDATE coupons SET used_count = used_count + 1 WHERE code = ?');
 
 $nOrders = 0; $revPaid = 0.0; $revCod = 0.0;
@@ -182,7 +185,7 @@ foreach ($plan as $idx => $status) {
         $sNm = $pdo->prepare('SELECT name FROM sellers WHERE id = ?'); $sNm->execute([$of['seller_id']]);
         $s = $sNm->fetch();
         $stI->execute([$oid, $of['part_id'], $of['name'], '', $of['seller_id'], $s ? $s['name'] : '', $of['cond'], (float)$of['price'], $l['qty']]);
-        if ($status !== 'cancelled') $stD->execute([$l['qty'], $of['part_id'], $of['seller_id'], $of['cond']]);
+        if ($status !== 'cancelled') $stD->execute([$l['qty'], $l['qty'], $of['part_id'], $of['seller_id'], $of['cond']]);
     }
 
     /* backdated event chain */
@@ -217,7 +220,7 @@ echo "[4] demo orders: $nOrders  (paid ₹" . number_format($revPaid) . " / COD 
 $pdo->beginTransaction();
 foreach (['dealer_returns', 'part_reviews', 'part_qa', 'dealer_notes', 'dealer_notifications', 'seller_promos'] as $t) {
     $pdo->exec("DELETE FROM $t");
-    if ($driver === 'mysql') { try { $pdo->exec("ALTER TABLE $t AUTO_INCREMENT = 1"); } catch (Throwable $e) {} }
+    if ($driver === 'mysql') $resetAuto[] = $t;   /* DDL runs after commit (MySQL implicit-commit rule) */
 }
 echo "[5] v4 tables cleared\n";
 
@@ -272,7 +275,9 @@ foreach ($allOffers as $o) {
     $stV->execute([$views, [3, 5, 5, 5, 8, 10][rand(0, 5)], (int)$o['id']]);
 }
 /* a few dramatic OOS for s3 to power stockout analytics */
-$pdo->exec("UPDATE offers SET stock = 0, views = views + 400 WHERE seller_id = 's3' AND part_id IN (SELECT part_id FROM order_items WHERE seller_id = 's3' GROUP BY part_id ORDER BY SUM(qty) DESC LIMIT 4) AND cond = 'OES'");
+/* NB: the extra nesting level works around MariaDB's "LIMIT & IN/ALL/ANY/SOME
+   subquery" restriction and stays valid on SQLite */
+$pdo->exec("UPDATE offers SET stock = 0, views = views + 400 WHERE seller_id = 's3' AND part_id IN (SELECT part_id FROM (SELECT part_id FROM order_items WHERE seller_id = 's3' GROUP BY part_id ORDER BY SUM(qty) DESC LIMIT 4) top4) AND cond = 'OES'");
 echo "[8] offer views + thresholds set (" . count($allOffers) . " listings)\n";
 
 /* ---- product reviews (from delivered demo orders) ---- */
@@ -487,7 +492,7 @@ $pdo->commit();
 $pdo->beginTransaction();
 foreach (['commission_ledger', 'payouts', 'risk_flags', 'announcements'] as $t) {
     $pdo->exec("DELETE FROM $t");
-    if ($driver === 'mysql') { try { $pdo->exec("ALTER TABLE $t AUTO_INCREMENT = 1"); } catch (Throwable $e) {} }
+    if ($driver === 'mysql') $resetAuto[] = $t;   /* DDL runs after commit (MySQL implicit-commit rule) */
 }
 $pdo->exec('UPDATE sellers SET kyc_status = \'pending\', kyc_note = NULL, commission_pct = NULL, suspended = 0');
 $pdo->exec('UPDATE part_reviews SET flagged = 0, flag_reason = NULL');
@@ -783,6 +788,10 @@ echo "[27] one paused listing (image mismatch, dealer must fix)\n";
 }
 
 $pdo->commit();
+/* MySQL: reclaim id counters only now, outside any transaction (DDL commits implicitly) */
+foreach (array_unique($resetAuto) as $t) {
+    try { $pdo->exec("ALTER TABLE `$t` AUTO_INCREMENT = 1"); } catch (Throwable $e) { /* already at 1 */ }
+}
 echo "DONE. Demo data ready — open /admin/ and sign in as the admin (or a staff account).\nDealer portal: /dealer/ — sign in with the dealer email from config.php.\n";
 
 echo $is_web ? '</pre>' : '';

@@ -296,12 +296,14 @@ function shipments_to_api(array $o, array $items): array {
         $mine = array_values(array_filter($items, fn($it) => (string)$it['seller'] === (string)$s['seller_id']));
         $amount = 0.0;
         foreach ($mine as $it) $amount += (float)$it['price'] * (int)$it['q'];
-        /* per-dealer payment view: refunded when a completed return covers this seller */
+        /* per-dealer payment view: 'refunded' when the whole parcel value was
+           refunded, 'part_refunded' when the customer kept part of it (v7.1) */
         $pay = $o['payment_status'];
         try {
-            $rf = db()->prepare("SELECT COUNT(*) FROM dealer_returns WHERE order_id = ? AND seller_id = ? AND status = 'refunded'");
+            $rf = db()->prepare("SELECT COALESCE(SUM(COALESCE(refund, amount)), 0) FROM dealer_returns WHERE order_id = ? AND seller_id = ? AND status = 'refunded'");
             $rf->execute([(int)$o['id'], (string)$s['seller_id']]);
-            if ((int)$rf->fetchColumn() > 0) $pay = 'refunded';
+            $refunded = (float)$rf->fetchColumn();
+            if ($refunded > 0) $pay = ($amount > 0 && $refunded + 0.005 >= $amount) ? 'refunded' : 'part_refunded';
         } catch (Throwable $e) {}
         $out[] = ['seller' => (string)$s['seller_id'], 'seller_name' => $s['seller_name'],
                   'status' => (string)$s['status'], 'courier' => $s['courier'], 'tracking_no' => $s['tracking_no'],

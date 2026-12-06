@@ -439,6 +439,11 @@ function api_dealer_order_action(): void {
     if ($action === 'ship') {
         if ($o['order_status'] === 'cancelled') fail('order_cancelled', 422);
         if (in_array($o['order_status'], ['delivered', 'shipped'], true) && !empty($o['tracking_no'])) fail('already_shipped', 409);
+        /* v7.1: an unpaid online order cannot be handed to the courier — the
+           dealer portal gets the same gate as the dispatch queue */
+        if ((string)$o['payment_method'] !== 'cod' && (string)$o['payment_status'] !== 'paid')
+            fail('payment_pending', 409, ['payment_status' => $o['payment_status'], 'payment_method' => $o['payment_method'],
+                                          'hint' => 'online order is unpaid — dispatch is blocked until payment lands']);
         $courier = trim((string)($in['courier'] ?? ''));
         $tracking = trim((string)($in['tracking'] ?? ''));
         if ($courier === '' || $tracking === '') fail('courier_required', 422);

@@ -338,13 +338,16 @@ if (!is_file($seedFile)) { echo "ERROR: seed.json not found\n"; exit(1); }
 $seed = json_decode(file_get_contents($seedFile), true);
 if (!is_array($seed)) { echo "ERROR: seed.json is invalid\n"; exit(1); }
 
-/* ---- wipe catalog tables (transaction) ---- */
+/* ---- wipe catalog tables (transaction) ----
+   MySQL note: DDL (ALTER TABLE) IMPLICITLY COMMITS, so the AUTO_INCREMENT
+   resets must run AFTER commit() — running them inside would abort the
+   transaction wrapper with "There is no active transaction" (found by the
+   MySQL staging test, private/tests/staging_mysql_refund_payout.php). */
+$resetAuto = [];
 $pdo->beginTransaction();
 foreach (['fitment', 'offers', 'parts', 'car_models', 'car_brands', 'sellers', 'categories', 'coupons'] as $t) {
     $pdo->exec("DELETE FROM $t");
-    if ($driver === 'mysql') { // reclaim ids
-        try { $pdo->exec("ALTER TABLE $t AUTO_INCREMENT = 1"); } catch (Throwable $e) {}
-    }
+    if ($driver === 'mysql') $resetAuto[] = $t;   // reclaim ids after commit
 }
 echo "[2] catalog tables cleared (users & orders kept)\n";
 
@@ -427,5 +430,9 @@ if ($dEmail !== '' && $dPass !== '') {
 
 setting_set('seeded_at', now_utc());
 $pdo->commit();
+/* MySQL: id counters are reclaimed only now — DDL after the transaction */
+foreach ($resetAuto as $t) {
+    try { $pdo->exec("ALTER TABLE `$t` AUTO_INCREMENT = 1"); } catch (Throwable $e) { /* already at 1 */ }
+}
 echo "\nDONE. " . ($is_web ? "DELETE or rename seed.json exposure risk is none; now CHANGE the seed_token in config.php." : "You can now reseed anytime; orders and users are never touched.") . "\n";
 echo $is_web ? '</pre>' : "";

@@ -98,7 +98,16 @@ function api_order_create(): void {
         /* gateway not configured: v6 simulated gateway (so success/failure/cancel
            outcomes are demonstrable). Disable via setting pay_sim=0. */
         if (setting('pay_sim', '1') !== '0') { $payMethod = 'online'; $simPay = true; }
-        else { $payMethod = 'cod'; $pay = 'cod'; }   /* forced COD fallback */
+        else {
+            /* v7.1: with the simulator off and no real gateway configured, the
+               gateway is effectively DOWN. Never silently convert an online
+               checkout to COD — that would bypass cod_enabled and the
+               pay_when_gateway_down policy. Surface the outage exactly like a
+               real gateway failure; the storefront may re-place as COD only
+               when the store policy allows it (and that path re-checks
+               cod_enabled server-side above). */
+            fail('payment_gateway_error', 502, ['cod_allowed' => $codAllowedOnOutage]);
+        }
     }
 
     $pdo->beginTransaction();
@@ -346,7 +355,9 @@ function api_return_request(): void {
     $it = $itQ->fetch();
     if (!$it) fail('not_in_order', 404);
 
-    $dup = $pdo->prepare("SELECT id FROM dealer_returns WHERE order_id = ? AND part_id = ? AND seller_id = ? AND status IN ('requested','approved','received')");
+    /* v7.1: block a second case for the same line while one is open OR already
+       resolved with a refund — otherwise the same item could be refunded twice */
+    $dup = $pdo->prepare("SELECT id FROM dealer_returns WHERE order_id = ? AND part_id = ? AND seller_id = ? AND status IN ('requested','approved','received','refund_initiated','refunded')");
     $dup->execute([$o['id'], $pid, $sid]);
     if ($dup->fetch()) fail('return_exists', 409);
 

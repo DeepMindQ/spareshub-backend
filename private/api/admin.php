@@ -76,11 +76,24 @@ function commission_materialize(int $orderId, ?string $at = null): int {
     return $created;
 }
 
-/* v7: reconcile the ledger with the CURRENT per-dealer shipment states.
+/* v7.1: reconcile the ledger with the CURRENT per-dealer shipment states.
    delivered seller  -> ensure an accrued 'order' row exists
-   cancelled/returned seller -> reverse any accrued 'order' row (paid rows get a
-   negative adjustment so payout history is never rewritten).
-   Called after every shipment status change; safe to run any number of times. */
+   cancelled/returned seller -> reverse any ACCRUED 'order' row and neutralise
+   that seller's return adjustments for the order (nothing was ever paid out,
+   so no clawback may remain; refund money leaves the platform's holdings).
+
+   PAID rows are NEVER rewritten and never receive a second reversal here: a
+   payout that already left is history, and refund clawbacks are booked
+   exclusively by commission_return_adjust() (one deduped row per return
+   case). Re-running this function any number of times changes nothing.
+
+   Money model (one line of truth):
+     accrued 'order' row     net = gross - commission - gateway      (payable)
+     'return_adj' row        net = -(refund - commission on refund)  (clawback)
+     position(seller, order) = sum of both                           (rupees)
+   A dealer whose parcel is fully returned before payout ends at exactly 0;
+   after payout the refund clawback is -(refund - commission), i.e. the
+   dealer keeps what was paid and owes the refunded amount minus commission. */
 function commission_reconcile_order(int $orderId): void {
     $pdo = db();
     try {
@@ -93,35 +106,56 @@ function commission_reconcile_order(int $orderId): void {
             if ((string)$r['status'] === 'delivered') {
                 commission_materialize($orderId);   /* idempotent; skips non-delivered sellers */
             } else {
+                /* accrued earnings never settled: drop them from the payable queue */
                 $rev = $pdo->prepare("UPDATE commission_ledger SET status = 'reversed', note = 'shipment " . (string)$r['status'] . " — commission reversed' WHERE order_id = ? AND seller_id = ? AND kind = 'order' AND status = 'accrued'");
                 $rev->execute([$orderId, $sid]);
-                $paid = $pdo->prepare("SELECT * FROM commission_ledger WHERE order_id = ? AND seller_id = ? AND kind = 'order' AND status = 'paid'");
-                $paid->execute([$orderId, $sid]);
-                $ins = $pdo->prepare('INSERT INTO commission_ledger (seller_id, order_id, order_no, kind, gross, rate, commission, gateway, tcs, net, status, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,\'accrued\',\'\',?)');
-                foreach ($paid->fetchAll() as $p) {
-                    $ins->execute([$sid, $orderId, (string)$p['order_no'], 'return_adj', -(float)$p['gross'], (float)$p['rate'],
-                                   -(float)$p['commission'], -(float)$p['gateway'], 0.0, -((float)$p['gross'] - (float)$p['commission'] - (float)$p['gateway']),
-                                   now_utc()]);
+                if ($rev->rowCount()) {
+                    /* v7.1: the payout never happened, so any refund clawback
+                       already booked against this order+seller is void too —
+                       reverse it instead of leaving the dealer negative */
+                    $pdo->prepare("UPDATE commission_ledger SET status = 'reversed', note = 'payout never happened — refund adjustment void' WHERE order_id = ? AND seller_id = ? AND kind = 'return_adj' AND status = 'accrued'")
+                        ->execute([$orderId, $sid]);
                 }
+                /* paid rows: intentionally untouched — the clawback lives in
+                   commission_return_adjust() and must never be booked twice */
             }
         }
     } catch (Throwable $e) { /* the ledger must never block shipment updates */ }
 }
 
-/* Reverse accrued/paid ledger rows of an order (admin cancel after delivery). */
+/* Reverse the ledger of an order (admin cancel — finance action).
+   v7.1 idempotency: accrued rows flip to 'reversed' (re-runs find nothing),
+   their return adjustments are voided with them, and each PAID row gets at
+   most ONE 'cancel reversal' adjustment (deduped by note) sized so the
+   seller's total position for the order lands at exactly ₹0. Cancelling the
+   same order twice therefore changes nothing. */
 function commission_reverse_order(int $orderId, string $note = ''): int {
     $pdo = db();
-    $st = $pdo->prepare("UPDATE commission_ledger SET status = 'reversed', note = ? WHERE order_id = ? AND status = 'accrued'");
+    /* 1) accrued earnings flip out of the payable queue */
+    $st = $pdo->prepare("UPDATE commission_ledger SET status = 'reversed', note = ? WHERE order_id = ? AND status = 'accrued' AND kind = 'order'");
     $st->execute([$note ?: 'order cancelled', $orderId]);
     $n = $st->rowCount();
-    /* already-paid rows: book a negative adjustment instead of rewriting history */
-    $paid = $pdo->prepare("SELECT * FROM commission_ledger WHERE order_id = ? AND status = 'paid'");
+    /* 2) their payout never happens, so pending refund clawbacks are void */
+    $void = $pdo->prepare("UPDATE commission_ledger SET status = 'reversed', note = 'order cancelled — refund adjustment void' WHERE order_id = ? AND kind = 'return_adj' AND status = 'accrued'");
+    $void->execute([$orderId]);
+    $n += $void->rowCount();
+    /* 3) sellers with money already paid out get ONE deduped adjustment that
+          brings their position for this order to exactly ₹0 (retried cancels
+          are caught by the note dedup and change nothing) */
+    $paid = $pdo->prepare("SELECT DISTINCT seller_id, order_no FROM commission_ledger WHERE order_id = ? AND status = 'paid' LIMIT 50");
     $paid->execute([$orderId]);
-    $ins = $pdo->prepare('INSERT INTO commission_ledger (seller_id, order_id, order_no, kind, gross, rate, commission, gateway, tcs, net, status, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,\'accrued\',\'\',?)');
+    $ins = $pdo->prepare('INSERT INTO commission_ledger (seller_id, order_id, order_no, kind, gross, rate, commission, gateway, tcs, net, status, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,\'accrued\',?,?)');
+    $dup = $pdo->prepare('SELECT id FROM commission_ledger WHERE order_id = ? AND seller_id = ? AND note = ?');
+    $openQ = $pdo->prepare("SELECT COALESCE(SUM(net), 0) FROM commission_ledger WHERE order_id = ? AND seller_id = ? AND status IN ('paid','accrued')");
     foreach ($paid->fetchAll() as $p) {
-        $ins->execute([$p['seller_id'], $orderId, (string)$p['order_no'], 'return_adj', -(float)$p['gross'], (float)$p['rate'],
-                       -(float)$p['commission'], -(float)$p['gateway'], 0.0, -((float)$p['gross'] - (float)$p['commission'] - (float)$p['gateway']),
-                       now_utc()]);
+        $sid = (string)$p['seller_id'];
+        $dupNote = 'cancel reversal #' . $orderId . '/' . $sid;
+        $dup->execute([$orderId, $sid, $dupNote]);
+        if ($dup->fetch()) continue;                        /* retried cancel: already booked */
+        $openQ->execute([$orderId, $sid]);
+        $amount = round(-(float)$openQ->fetchColumn(), 2);  /* negate whatever is still open */
+        if (abs($amount) < 0.005) continue;                 /* already at zero */
+        $ins->execute([$sid, $orderId, (string)$p['order_no'], 'return_adj', 0.0, 0.0, 0.0, 0.0, 0.0, $amount, $dupNote, now_utc()]);
         $n++;
     }
     return $n;
@@ -1092,19 +1126,39 @@ function api_admin_return_action(): void {
             ->execute([$refund, $note, $now, $r['id']]); }
         $r['refund'] = $refund;
         try { commission_return_adjust($r); } catch (Throwable $e) {}
-        /* v7: the dealer's parcel is returned — link the case, recompute the
-           order from per-dealer shipments and reverse any commission it earned */
-        try {
-            $pdo->prepare("UPDATE order_shipments SET status = 'returned', return_id = ?, updated_at = ?, updated_by = ? WHERE order_id = ? AND seller_id = ? AND status NOT IN ('returned','cancelled')")
-                ->execute([(int)$r['id'], $now, $me['name'], (int)$r['order_id'], (string)$r['seller_id']]);
-        } catch (Throwable $e) { /* pre-v7 column */ }
-        try { commission_reconcile_order((int)$r['order_id']); } catch (Throwable $e) {}
-        try { recompute_order_status((int)$r['order_id']); } catch (Throwable $e) {}
+        /* v7.1: was the dealer's WHOLE parcel returned, or does the customer
+           keep part of it? A partial keep must NOT mark the shipment returned
+           and must NOT reverse the dealer's earned commission — the return
+           adjustment already claws back only the refunded item, so the dealer
+           keeps exactly the retained item's earnings. */
+        $parcelQ = $pdo->prepare('SELECT COALESCE(SUM(price * qty), 0) FROM order_items WHERE order_id = ? AND seller_id = ?');
+        $parcelQ->execute([(int)$r['order_id'], (string)$r['seller_id']]);
+        $parcelGross = (float)$parcelQ->fetchColumn();
+        $refQ = $pdo->prepare("SELECT COALESCE(SUM(COALESCE(refund, amount)), 0) FROM dealer_returns WHERE order_id = ? AND seller_id = ? AND status = 'refunded'");
+        $refQ->execute([(int)$r['order_id'], (string)$r['seller_id']]);
+        $refundedSum = (float)$refQ->fetchColumn();
+        $fullReturn = $parcelGross > 0 && $refundedSum + 0.005 >= $parcelGross;
+        if ($fullReturn) {
+            /* the whole parcel goes back — link the case, recompute the order
+               from per-dealer shipments and reverse any not-yet-paid commission */
+            try {
+                $pdo->prepare("UPDATE order_shipments SET status = 'returned', return_id = ?, updated_at = ?, updated_by = ? WHERE order_id = ? AND seller_id = ? AND status NOT IN ('returned','cancelled')")
+                    ->execute([(int)$r['id'], $now, $me['name'], (int)$r['order_id'], (string)$r['seller_id']]);
+            } catch (Throwable $e) { /* pre-v7 column */ }
+            try { commission_reconcile_order((int)$r['order_id']); } catch (Throwable $e) {}
+            try { recompute_order_status((int)$r['order_id']); } catch (Throwable $e) {}
+        } else {
+            /* partial keep: shipment stays delivered, commission stays earned;
+               the ledger needs no reconcile (nothing about the parcel changed) */
+            try { recompute_order_status((int)$r['order_id']); } catch (Throwable $e) {}
+        }
         $refSuffix = $hasRefCol ? ' · ref ' . $refundRef : '';
         $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
-            ->execute([$r['order_id'], 'refund', 'Refund ₹' . number_format($refund, 0) . ' confirmed by finance' . $refSuffix . ($note ? ' — ' . $note : ''), $now]);
+            ->execute([$r['order_id'], 'refund', 'Refund ₹' . number_format($refund, 0) . ' confirmed by finance' . $refSuffix
+                       . ($fullReturn ? ' — parcel fully returned' : ' — partial refund, customer keeps the remaining item(s)') . ($note ? ' — ' . $note : ''), $now]);
         dealer_notify((string)$r['seller_id'], 'return', 'Return refunded: ' . $r['order_no'],
-            'Finance confirmed a ₹' . number_format($refund, 0) . ' refund for ' . $r['part_name'] . ' (ref ' . $refundRef . '). Adjustment booked against your next payout.', '#/returns');
+            'Finance confirmed a ₹' . number_format($refund, 0) . ' refund for ' . $r['part_name'] . ' (ref ' . $refundRef . '). '
+            . ($fullReturn ? 'The parcel is closed as returned.' : 'Adjustment booked against your next payout; you keep the earnings on the retained item(s).'), '#/returns');
     } else {
         $sets = ['status = ?', 'resolved_at = ?'];
         $args = [$map[$action], in_array($map[$action], $terminal, true) ? $now : null];
@@ -1369,12 +1423,24 @@ function api_admin_payout_create(): void {
     $gross = $comm = $gw = $net = 0.0;
     foreach ($eligible as $e) { $gross += (float)$e['gross']; $comm += (float)$e['commission']; $gw += (float)$e['gateway']; $net += (float)$e['net']; }
     $payoutNo = 'P-' . date('ymd') . '-' . strtoupper(rand_token(4));
-    $pdo->prepare('INSERT INTO payouts (payout_no, seller_id, items, gross, commission, gateway, tcs, net, status, note, created_by, created_at) VALUES (?,?,?,?,?,?,0,?,\'processing\',?,?,?)')
-        ->execute([$payoutNo, $sid, count($eligible), round($gross, 2), round($comm, 2), round($gw, 2), round($net, 2),
-                   trim((string)($in['note'] ?? '')), $u['name'] ?? 'admin', now_utc()]);
-    $pid = (int)$pdo->lastInsertId();
-    $upd = $pdo->prepare('UPDATE commission_ledger SET payout_id = ? WHERE id = ?');
-    foreach ($eligible as $e) $upd->execute([$pid, $e['id']]);
+    /* v7.1: claim the rows atomically — two concurrent payout runs (or a
+       double-clicked "create") can never both grab the same settlement rows */
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('INSERT INTO payouts (payout_no, seller_id, items, gross, commission, gateway, tcs, net, status, note, created_by, created_at) VALUES (?,?,?,?,?,?,0,?,\'processing\',?,?,?)')
+            ->execute([$payoutNo, $sid, count($eligible), round($gross, 2), round($comm, 2), round($gw, 2), round($net, 2),
+                       trim((string)($in['note'] ?? '')), $u['name'] ?? 'admin', now_utc()]);
+        $pid = (int)$pdo->lastInsertId();
+        $claim = $pdo->prepare('UPDATE commission_ledger SET payout_id = ? WHERE id = ? AND seller_id = ? AND status = \'accrued\' AND payout_id IS NULL');
+        foreach ($eligible as $e) {
+            $claim->execute([$pid, $e['id'], $sid]);
+            if (!$claim->rowCount()) throw new RuntimeException('row_claimed_elsewhere:' . $e['id']);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        fail('payout_conflict', 409, ['hint' => 'settlement rows were claimed by another payout run; reload the queue']);
+    }
     dealer_notify($sid, 'payout', 'Payout ' . $payoutNo . ' initiated',
         '₹' . number_format($net, 0) . ' for ' . count($eligible) . ' settlements is being processed.', '#/payouts');
     admin_log('payout_create', 'payout', $payoutNo, "$sid items=" . count($eligible) . " net=" . round($net, 2));

@@ -115,6 +115,28 @@ statuses, COD/online mix, coupons, courier tracking, backdated timelines).
 It **wipes all existing orders** — run it only before go-live, never after
 real orders exist.
 
+## Step 5c — Acceptance test on your staging database (recommended)
+
+Before go-live, run the one-shot MySQL staging acceptance test against an empty
+staging database (it DROPS AND RECREATES the database it is pointed at — never
+point it at production):
+
+```bash
+SH_TEST_DB_HOST=localhost SH_TEST_DB_PORT=3306 \
+SH_TEST_DB_USER=YOURUSER SH_TEST_DB_PASS=YOURPASS \
+SH_TEST_DB_NAME=fixit_staging_test \
+php private/tests/staging_mysql_refund_payout.php
+```
+
+It boots a fresh schema + seed on MySQL, then proves in rupees, through the
+real HTTP API: a two-dealer order where dealer B supplies two items and the
+customer keeps one — the ₹ refund the customer receives, the retained item's
+earnings the dealer keeps, both dealers' opening and closing balances before
+and after payout, that re-firing the same refund/payout/delivery events
+changes nothing, that an unpaid online parcel cannot be dispatched, and that
+disabling COD prevents an online checkout from silently becoming COD.
+Exit code 0 = accepted. (Needs PHP with pdo_mysql + curl, same as production.)
+
 ## Step 6 — SSL
 
 1. cPanel → **SSL/TLS Status** → **Run AutoSSL** (free Let's Encrypt).

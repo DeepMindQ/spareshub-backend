@@ -193,7 +193,7 @@ openOrderModal = async function (orderNo) {   /* eslint-disable-line */
   </div>
   <div class="sec-t">${esc(t("ord_ship_block"))} · ${o.shipments.length}</div>
   ${o.shipments.map((sh, i) => `
-  <div class="grp-h" style="margin-top:8px">${esc(t("inv_sold_by"))}: ${esc(sh.seller_name || sh.seller)} ${shipStPill(sh.status)} ${sh.pay_status === "refunded" ? `<span class="pill refunded">REFUNDED</span>` : ""}</div>
+  <div class="grp-h" style="margin-top:8px">${esc(t("inv_sold_by"))}: ${esc(sh.seller_name || sh.seller)} ${shipStPill(sh.status)} ${sh.pay_status === "refunded" || sh.pay_status === "part_refunded" ? `<span class="pill refunded">${sh.pay_status === "part_refunded" ? "PART-REFUNDED" : "REFUNDED"}</span>` : ""}</div>
   <ul style="list-style:none;font-size:12.5px">
     ${sh.items.map(it => `<li style="display:flex;gap:8px;padding:4px 0;border-bottom:1px dashed var(--line)">
       <b style="flex:1">${esc(it.name)}</b><span class="hint">${esc(it.cond)}</span>

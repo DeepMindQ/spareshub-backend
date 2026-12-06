@@ -62,7 +62,7 @@ Authentication: send `Authorization: Bearer <token>` (from OTP verify / login).
 | GET | `/admin/coupons` · POST `/admin/coupons` | list / create-or-update |
 | GET | `/admin/customers` | customers with order counts and spend |
 | GET | `/admin/returns?status=&kind=&seller=&q=` | **v5** all returns & RTO across sellers + open counts |
-| POST | `/admin/return_action` | **v5** arbitration `{id, action: approve\|reject\|receive\|refund\|close, refund?, note?}` — **v7**: refund (finance-only) additionally requires `refund_ref` (Razorpay payment id / UTR); completing it marks the dealer's shipment `returned`, recomputes the order status, books the negative ledger adjustment and stores the reference on the case |
+| POST | `/admin/return_action` | **v5** arbitration `{id, action: approve\|reject\|receive\|refund\|close, refund?, note?}` — **v7**: refund (finance-only) additionally requires `refund_ref` (Razorpay payment id / UTR); completing it books the deduped negative ledger adjustment and stores the reference on the case. **v7.1**: the dealer's shipment is marked `returned` ONLY when the refund covers the whole parcel value — a partial keep leaves the parcel delivered and the dealer keeps the retained items' earnings; retries hit `409 already_resolved` and never touch the ledger twice |
 | GET | `/admin/reviews?flagged=1&status=&seller=` | **v5** review moderation queue |
 | POST | `/admin/review_moderate` | **v5** `{id, action: hide\|restore\|flag\|unflag\|delete, reason?}` — hide/restore/delete recompute the part's public rating |
 | GET | `/admin/qa?flagged=1&pending=1` | **v5** question moderation queue |
@@ -72,7 +72,7 @@ Authentication: send `Authorization: Bearer <token>` (from OTP verify / login).
 | POST | `/admin/risk_flag` | **v5** manual flag `{kind: order\|seller\|customer\|review\|part\|offer, entity_id, reason, severity?, seller_id?}` |
 | POST | `/admin/risk_action` | **v5** `{id, status: reviewing\|dismissed\|confirmed, note?}` — confirming an order flag annotates the order timeline |
 | GET | `/admin/payouts/queue` | **v5** T+7 settlement queue per seller (items, gross, commission, net, oldest, KYC + bank readiness) |
-| POST | `/admin/payout_create` | **v5** `{seller_id, ledger_ids?[]}` — creates a payout run (status `processing`), attaches ledger rows, notifies the dealer |
+| POST | `/admin/payout_create` | **v5** `{seller_id, ledger_ids?[]}` — creates a payout run (status `processing`), attaches ledger rows, notifies the dealer. **v7.1**: rows are claimed inside a transaction (a concurrent/duplicate run gets `409 payout_conflict`) |
 | GET | `/admin/payouts?status=&seller=` | **v5** payout run history + processing/paid sums |
 | POST | `/admin/payout_action` | **v5** `{id, action: pay, utr}` marks paid (ledger rows → paid, dealer notified) or `{action: cancel, note?}` releases rows back to the queue |
 | GET | `/admin/commission?month=&seller=&status=&kind=` | **v5** commission-ledger browser + summary + per-seller rollup |
@@ -199,7 +199,7 @@ Refunds/payouts require finance; tracking entry requires dispatch; catalogue edi
 | GET | `/admin/employees` | owner | team list + role/permission matrix |
 | POST | `/admin/employee_save` | owner | `{id?, name, email, password?, staff_role, is_active}` — create/update/deactivate (self lockout blocked) |
 | GET | `/admin/shipments?status=&q=&page=` | dispatch | dispatch queue (open shipments joined with order/customer/items) |
-| POST | `/admin/shipment_save` | dispatch | `{order_id, seller_id, courier?, tracking_no?, status?, note?}` — per-dealer AWB entry; rolls order status (all delivered → delivered, any dispatched → shipped), materializes commission on delivery, notifies the dealer |
+| POST | `/admin/shipment_save` | dispatch | `{order_id, seller_id, courier?, tracking_no?, status?, note?}` — per-dealer AWB entry; rolls order status (all delivered → delivered, any dispatched → shipped), materializes commission on delivery, notifies the dealer. **v7.1**: moving an ONLINE order's parcel to `dispatched`/`in_transit`/`delivered` while its payment is still pending is refused with `409 payment_pending` (COD dispatches freely); `packed` is allowed while awaiting payment |
 | GET | `/admin/submissions?status=&seller=&q=` | catalogue | dealer part proposals with payload |
 | POST | `/admin/submission_action` | catalogue | `{id, action: approve\|reject, reason?}` — approve creates the part ACTIVE + offer + fitment (live in search immediately); reject requires a reason shown to the dealer |
 | POST | `/admin/offer_pause` | catalogue | `{offer_id \| part_id+seller_id+cond, paused, reason}` — paused offers disappear from search/product/shop and are rejected at cart validation |
