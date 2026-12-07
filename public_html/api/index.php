@@ -16,6 +16,7 @@ require SH_PRV . '/api/orders.php';
 require SH_PRV . '/api/admin.php';
 require SH_PRV . '/api/dealer.php';
 require SH_PRV . '/api/v6.php';
+require SH_PRV . '/api/vin.php';
 
 cors();
 
@@ -30,10 +31,11 @@ if (isset($_GET['r'])) $route = trim((string)$_GET['r'], '/');   // no-mod_rewri
 $seg = $route === '' ? [] : preg_split('#/#', $route);
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
-if (!$seg) json_out(['ok' => true, 'name' => 'Fixit Drive API', 'version' => '1.0',
+if (!$seg) json_out(['ok' => true, 'name' => 'Fixit Drive API', 'version' => '1.1',
                      'endpoints' => ['bootstrap', 'products', 'products/{id}', 'categories',
                                      'auth/otp', 'auth/verify', 'auth/register', 'auth/login', 'me',
-                                     'coupon/check', 'cart/validate', 'orders', 'pay/verify', 'pay/webhook']]);
+                                     'coupon/check', 'cart/validate', 'orders', 'pay/verify', 'pay/webhook',
+                                     'vin/decode (beta)']]);
 
 [$a, $b, $c] = [$seg[0] ?? '', $seg[1] ?? '', $seg[2] ?? ''];
 
@@ -62,6 +64,10 @@ try {
         case $a === 'orders' && $b !== '' && $method === 'GET': api_order_view($b); break;
         case $route === 'pay/verify' && $method === 'POST':   api_pay_verify(); break;
         case $route === 'pay/webhook' && $method === 'POST':  api_pay_webhook(); break;
+
+        /* v9: OEM VIN / chassis decoder (beta) */
+        case $route === 'vin/decode' && $method === 'POST':   api_vin_decode(); break;
+        case $route === 'vin/patterns' && $method === 'GET':  api_vin_patterns(); break;
 
         /* wishlist */
         case $route === 'wishlist' && $method === 'GET':      api_wishlist_get(); break;
