@@ -360,6 +360,9 @@ function api_dealer_orders(): void {
     $myQ = $pdo->prepare('SELECT * FROM order_items WHERE order_id = ? AND seller_id = ?');
     $evQ = $pdo->prepare("SELECT status, note, created_at FROM order_events WHERE order_id = ? ORDER BY id");
     $ntQ = $pdo->prepare("SELECT id, author_kind, author, body, created_at FROM dealer_notes WHERE order_id = ? AND seller_id = ? ORDER BY id");
+    /* P3: my parcel's own tracking (order_shipments), falling back to the
+       legacy order-level columns for pre-v6 orders that never had rows */
+    $myShQ = $pdo->prepare('SELECT * FROM order_shipments WHERE order_id = ? AND seller_id = ?');
     /* v8: per-item return tracking for MY items (units refunded / in open cases) */
     $retQ = $pdo->prepare("SELECT part_id,
                                   SUM(CASE WHEN status = 'refunded' THEN qty ELSE 0 END) done,
@@ -376,6 +379,12 @@ function api_dealer_orders(): void {
         $sellers = array_unique(array_column($all, 'seller_id'));
         $evQ->execute([$o['id']]);
         $events = $evQ->fetchAll();
+        /* P3: my parcel's courier/AWB (own order_shipments row; legacy fallback) */
+        $myShQ->execute([$o['id'], $sid]);
+        $mySh = $myShQ->fetch();
+        $myCourier = $mySh ? $mySh['courier'] : $o['courier'];
+        $myTracking = $mySh ? $mySh['tracking_no'] : $o['tracking_no'];
+        $myShStatus = $mySh ? (string)$mySh['status'] : null;
         $ntQ->execute([$o['id'], $sid]);
         $notes = $ntQ->fetchAll();
         $accepted = false;
@@ -386,7 +395,8 @@ function api_dealer_orders(): void {
             'oid' => (int)$o['id'], 'order_no' => $o['order_no'], 'created_at' => $o['created_at'],
             'customer' => $o['customer_name'], 'phone' => $o['phone'] ?? '', 'addr' => $o['addr'] ?? '',
             'pay' => $o['payment_method'], 'pay_status' => $o['payment_status'],
-            'status' => $o['order_status'], 'courier' => $o['courier'] ?? '', 'tracking_no' => $o['tracking_no'] ?? '',
+            'status' => $o['order_status'], 'courier' => $myCourier ?? '', 'tracking_no' => $myTracking ?? '',
+            'my_shipment_status' => $myShStatus,
             'my_gross' => round($gross, 2),
             'my_items' => array_map(fn($m) => ['part_id' => $m['part_id'], 'name' => $m['part_name'], 'cond' => $m['cond'],
                                                'price' => (float)$m['price'], 'qty' => (int)$m['qty'],
@@ -395,7 +405,10 @@ function api_dealer_orders(): void {
             'multi_seller' => count($sellers) > 1,
             'accepted' => $accepted,
             'needs_accept' => $o['order_status'] === 'placed' && !$accepted,
-            'can_ship' => in_array($o['order_status'], ['placed', 'confirmed', 'packed'], true) && count($sellers) === 1,
+            /* P3: each dealer ships their OWN parcel — also in multi-seller orders */
+            'can_ship' => $myShStatus !== null && !in_array($myShStatus, ['delivered', 'returned', 'cancelled'], true)
+                          && $o['order_status'] !== 'cancelled'
+                          && ((string)$o['payment_method'] === 'cod' || (string)$o['payment_status'] === 'paid'),
             'delivered_at' => $deliveredAt,
             'notes' => array_map(fn($n) => ['id' => (int)$n['id'], 'kind' => $n['author_kind'], 'author' => $n['author'],
                                              'body' => $n['body'], 'at' => $n['created_at']], $notes),
@@ -448,7 +461,6 @@ function api_dealer_order_action(): void {
 
     if ($action === 'ship') {
         if ($o['order_status'] === 'cancelled') fail('order_cancelled', 422);
-        if (in_array($o['order_status'], ['delivered', 'shipped'], true) && !empty($o['tracking_no'])) fail('already_shipped', 409);
         /* v7.1: an unpaid online order cannot be handed to the courier — the
            dealer portal gets the same gate as the dispatch queue */
         if ((string)$o['payment_method'] !== 'cod' && (string)$o['payment_status'] !== 'paid')
@@ -458,20 +470,43 @@ function api_dealer_order_action(): void {
         $tracking = trim((string)($in['tracking'] ?? ''));
         if ($courier === '' || $tracking === '') fail('courier_required', 422);
         if (mb_strlen($courier) > 60 || mb_strlen($tracking) > 60) fail('too_long', 422);
-        $pdo->prepare('UPDATE orders SET courier = ?, tracking_no = ?, updated_at = ? WHERE id = ?')
-            ->execute([$courier, $tracking, now_utc(), $o['id']]);
-        if ($single && in_array($o['order_status'], ['placed', 'confirmed', 'packed'], true)) {
-            $pdo->prepare("UPDATE orders SET order_status = 'shipped', updated_at = ? WHERE id = ?")->execute([now_utc(), $o['id']]);
-            $pdo->prepare("INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)")
-                ->execute([$o['id'], 'shipped', "by seller $sid — $courier $tracking", now_utc()]);
-            $newStatus = 'shipped';
+
+        /* P3 (per-dealer tracking): courier + AWB live on THIS dealer's own
+           order_shipments row — never on the shared orders.courier/tracking_no
+           columns (a second dealer used to silently overwrite the first).
+           Mirrors the v8 dispatch queue rules: a parcel moves only forward,
+           re-firing the current status is a safe AWB correction. */
+        $shipments = ensure_shipments($o);
+        $sh = null;
+        foreach ($shipments as $s) if ((string)$s['seller_id'] === (string)$sid) { $sh = $s; break; }
+        if (!$sh) fail('shipment_not_found', 404);
+        $cur = (string)$sh['status'];
+        if (in_array($cur, ['delivered', 'returned', 'cancelled'], true))
+            fail('shipment_closed', 409, ['status' => $cur,
+                                          'hint' => 'your parcel for this order is already ' . $cur . ' — tracking can no longer change']);
+        $now = now_utc();
+        $dispatching = in_array($cur, ['awaiting', 'packed'], true);
+        if ($dispatching) {
+            $pdo->prepare("UPDATE order_shipments SET status = 'dispatched', courier = ?, tracking_no = ?, dispatched_at = COALESCE(dispatched_at, ?), updated_at = ?, updated_by = ? WHERE id = ?")
+                ->execute([$courier, $tracking, $now, $now, $d['name'], $sh['id']]);
         } else {
-            $pdo->prepare("INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)")
-                ->execute([$o['id'], 'dispatched', "seller $sid — $courier $tracking (multi-seller order)", now_utc()]);
-            $newStatus = $o['order_status'];
+            /* dispatched / in_transit: AWB correction on my own parcel only */
+            $pdo->prepare('UPDATE order_shipments SET courier = ?, tracking_no = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+                ->execute([$courier, $tracking, $now, $d['name'], $sh['id']]);
         }
+        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
+            ->execute([$o['id'], $dispatching ? 'shipped' : $o['order_status'],
+                       'Shipment (' . ($sh['seller_name'] ?: $sid) . '): dispatched via ' . $courier . ' · AWB ' . $tracking . ($dispatching ? '' : ' (updated)'), $now]);
+        /* roll the ORDER status from ALL per-dealer parcels + keep the ledger in step (v7/v8 rules) */
+        try { commission_reconcile_order((int)$o['id']); } catch (Throwable $e) {}
+        $newStatus = null;
+        try { $newStatus = recompute_order_status((int)$o['id']); } catch (Throwable $e) {}
+        if ($newStatus === null) { $stO = $pdo->prepare('SELECT order_status FROM orders WHERE id = ?'); $stO->execute([$o['id']]); $newStatus = (string)$stO->fetchColumn(); }
         dealer_log('dealer_ship', 'order', (string)$o['order_no'], "$courier $tracking");
-        ok_out(['shipped' => true, 'courier' => $courier, 'tracking_no' => $tracking, 'order_status' => $newStatus]);
+        $shQ = $pdo->prepare('SELECT * FROM order_shipments WHERE id = ?'); $shQ->execute([$sh['id']]);
+        ok_out(['shipped' => true, 'courier' => $courier, 'tracking_no' => $tracking,
+                'order_status' => $newStatus, 'shipment' => $shQ->fetch(),
+                'per_dealer' => true]);
     }
 
     if ($action === 'bulk_accept') {
