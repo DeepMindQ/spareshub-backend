@@ -5,8 +5,11 @@
      3. real order placement (stock + coupons + totals verified server-side)
      4. Razorpay online payment when configured (falls back to COD)
      5. wishlist + order history sync for logged-in customers
-   Without a backend (e.g. GitHub Pages) every override falls back to the
-   original demo behaviour — this file is inert. */
+   Demo mode: ONLY on static demo hosting (github.io / no API base), where
+   the original demo behaviours remain correct. In PRODUCTION (P2) the API
+   is expected: if it is unreachable there is NO demo-checkout fallback —
+   the buyer sees a clear message, keeps the basket, and checkout resumes
+   (creating exactly one server order) as soon as the service is back. */
 "use strict";
 (function () {
   /* ---------- config ---------- */
@@ -14,12 +17,15 @@
   const FORCE_BASE = localStorage.getItem("sh_api_base") || "";   // e.g. https://api.example.com
   const onPages = location.hostname.endsWith("github.io");       // demo hosting: never call API
   const BASE = onPages ? "" : (FORCE_BASE ? FORCE_BASE.replace(/\/$/, "") + "/api" : "/api");
+  /* P2: apiExpected — a backend MUST exist for this deployment (production,
+     staging, dev server). false only on pure static demo hosting. */
+  const API_EXPECTED = !!BASE;
   /* NOTE: S, DB, ACT, $, t, toast, … are top-level const/let in the other
      scripts — they live in the global lexical scope (NOT on window), and are
      referenced here directly at call time. */
 
   const SH = {
-    on: false, token: localStorage.getItem(LS_TOKEN) || "",
+    on: false, apiExpected: API_EXPECTED, token: localStorage.getItem(LS_TOKEN) || "",
     lastOtp: null, otpDebug: false, store: null, pay: null,
   };
   window.SH_API = SH;
@@ -38,14 +44,14 @@
 
   /* ---------- bootstrap hydration ---------- */
   async function hydrate() {
-    if (!BASE) return;
+    if (!BASE) return false;
     try {
       const ctl = new AbortController();
       const to = setTimeout(() => ctl.abort(), 4000);
       const res = await fetch(BASE + "/bootstrap", { signal: ctl.signal });
       clearTimeout(to);
       const j = await res.json();
-      if (!j.ok) return;
+      if (!j.ok) return false;
       const c = j.catalog;
       DB.cats = c.cats; DB.carDB = c.carDB; DB.sellers = c.sellers; DB.parts = c.parts; DB.coupons = c.coupons;
       SH.on = true; SH.otpDebug = !!j.otp_debug; SH.store = j.store; SH.pay = j.pay || null;   /* v7: payment policy (cod / cod_when_down) */
@@ -68,17 +74,40 @@
         }
       }
       render();               /* repaint with live data */
-    } catch (e) { /* offline / static hosting: stay in demo mode */ }
+      return true;
+    } catch (e) { return false; }   /* offline / static hosting: stay in demo mode */
+  }
+
+  /* ---------- P2: outage gate ----------
+     Production checkouts NEVER fall back to the demo flow. When the API is
+     expected but down, tell the buyer clearly and keep everything (basket,
+     address, coupon). Each gated action re-tries hydration first, so the
+     moment the service is back the SAME click proceeds on the server path. */
+  const OUTAGE_MSG = "⚠ Store service is unreachable right now — your basket is saved. Please try again in a few minutes.";
+  async function apiUp() {
+    if (SH.on) return true;
+    if (!SH.apiExpected) return false;      /* static demo hosting: demo flow is correct */
+    return await hydrate();                 /* one retry per action — service may be back */
+  }
+  function outageToast() {
+    toast(OUTAGE_MSG, "bad");
+    const bar = document.getElementById("annBar");
+    if (bar) { bar.hidden = false; bar.innerHTML = '<div class="ann-item"><span class="ann-t">⚠ Connectivity</span><span class="ann-b">' + esc(OUTAGE_MSG) + '</span></div>'; }
   }
 
   /* ---------- checkout overrides (installed after app.js) ---------- */
   function installOverrides() {
     if (typeof ACT === "undefined") return;
     const origOtpSend = ACT["otp-send"], origOtpVerify = ACT["otp-verify"], origOtpAuto = ACT["otp-auto"];
-    const origPlace = ACT["place-order"], origWish = ACT["wish"];
+    const origPlace = ACT["place-order"], origWish = ACT["wish"], origVinDecode = ACT["vin-decode"];
 
     ACT["otp-send"] = async function () {
-      if (!SH.on) return origOtpSend();
+      /* P2: in production an unreachable API must NOT fall back to the demo
+         OTP — the phone could never actually be verified server-side */
+      if (!SH.on && !(await apiUp())) {
+        if (!SH.apiExpected) return origOtpSend();
+        outageToast(); return;
+      }
       const ph = $("#coPhone").value.trim();
       if (!/^\d{10}$/.test(ph)) { toast("📱 10-digit " + t("mobile_lbl"), "bad"); return; }
       const j = await call("/auth/otp", { method: "POST", body: JSON.stringify({ phone: ph }) });
@@ -94,7 +123,11 @@
     };
 
     ACT["otp-verify"] = async function () {
-      if (!SH.on) return origOtpVerify();
+      /* P2: same production gate as otp-send — no demo verification path */
+      if (!SH.on && !(await apiUp())) {
+        if (!SH.apiExpected) return origOtpVerify();
+        outageToast(); return;
+      }
       const code = $("#coOtp").value.trim();
       const j = await call("/auth/verify", { method: "POST", body: JSON.stringify({ phone: S.co.phone, code }) });
       if (j.ok && j.token) {
@@ -108,7 +141,21 @@
     };
 
     ACT["place-order"] = async function () {
-      if (!SH.on) return origPlace();
+      /* P2 — safe checkout during an outage:
+         the production path NEVER falls back to the demo checkout
+         (the old "if (!SH.on) return origPlace()" created a fake local
+         order that the server never saw). With the API expected but down:
+         clear message, basket kept; one hydration retry per click, so the
+         same button proceeds on the server the moment service returns —
+         and the confirmation screen only appears after the order is
+         actually saved server-side. */
+      if (!SH.on && !(await apiUp())) {
+        if (!SH.apiExpected) return origPlace();   /* static demo hosting only */
+        const btn = $('[data-action="place-order"]');
+        if (btn) { btn.disabled = false; }
+        outageToast();
+        return;                                    /* basket, address, coupon all kept */
+      }
       if (!SH.token) { toast("📱 Please verify your mobile number first", "bad"); S.co.step = 1; render(); return; }
       const totals = cartTotals();
       const items = [];
@@ -183,6 +230,41 @@
     ACT["wish"] = function (el) {
       origWish(el);
       if (SH.on && SH.token) call("/wishlist/" + el.dataset.id, { method: "POST" }).catch(() => {});
+    };
+
+    /* ---------- v9: OEM VIN / chassis decoder (BETA, server-backed) ----------
+       Overrides the demo mock once the API is live: POST /api/vin/decode
+       resolves brand (verified WMI prefix) + year (standard position-10
+       code) and lists the brand's models as one-tap candidates; picking a
+       model activates exact-fit parts for that car (existing flow). */
+    ACT["vin-decode"] = async function () {
+      if (!SH.on && !(await apiUp())) {
+        if (!SH.apiExpected) return origVinDecode();   /* static demo: mock decoder */
+        outageToast(); return;
+      }
+      const v = ($("#vinIn") || {}).value || "";
+      const box = $("#vinRes");
+      if (box) box.innerHTML = '<div class="pin-msg">Decoding chassis number…</div>';
+      const j = await call("/vin/decode", { method: "POST", body: JSON.stringify({ vin: v.trim() }) });
+      if (!j.ok) {
+        const hint = j.error === "vin_unknown_make"
+          ? "⚠️ We could not identify this chassis prefix yet (beta decoder). Please pick your car manually — brand → model → year."
+          : (j.error === "vin_too_short" ? "⚠️ Enter the full chassis number from your RC (usually 17 characters)" : "⚠️ " + (j.error || "Could not decode"));
+        if (box) box.innerHTML = '<div class="pin-msg warn">' + hint + "</div>";
+        return;
+      }
+      const yearTxt = j.year ? " " + j.year : "";
+      const cand = (j.candidates || []).slice(0, 24);
+      if (box) {
+        box.innerHTML =
+          '<div class="pin-msg ok">✓ Decoded (beta): <b>' + esc(j.brand) + yearTxt + "</b>" +
+          (j.confidence === "model" ? " — model identified from the chassis code" : " — confirm your model below") + "</div>" +
+          '<p class="vin-ambig">OEM parts matched to your exact model appear after you confirm:</p>' +
+          '<div class="vin-cands">' + cand.map(c =>
+            '<button class="btn btn-ghost btn-xs" data-action="vin-pick" data-make="' + esc(j.brand) +
+            '" data-model="' + esc(c.model) + '" data-year="' + (j.year || c.year_to) +
+            '" data-fuel="' + esc((c.fuels && c.fuels[0]) || "") + '" data-variant="">' + esc(c.model) + ' <span style="opacity:.6">' + c.year_from + "–" + c.year_to + " · " + c.parts_ready + " parts</span></button>").join("") + "</div>";
+      }
     };
 
     /* link the real admin console from the demo admin view */
