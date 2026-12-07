@@ -1,8 +1,11 @@
+Fixit Drive — v8 MySQL staging acceptance (re-run on v9 P1–P4 codebase)
+Run: 2026-12-07 04:22Z | PHP 8.4.8 | MariaDB 11.8.9 @127.0.0.1:3307
+
 == 0. boot: MySQL staging database ==
-DB: root@127.0.0.1:3307/fixit_staging
+DB: spares@127.0.0.1:3307/fixit_staging
   [PASS] staging database recreated
   [PASS] staging copy prepared (OTP via SMS hook, e-mails off)
-  [PASS] seed.php on MySQL (schema v2..v8 ensured)
+  [PASS] seed.php demo on MySQL (schema v2..v9 ensured)
   [PASS] API server up on 127.0.0.1:8799
 == 1. fixture: staff roles, per-dealer commission, catalog ==
   [PASS] owner login

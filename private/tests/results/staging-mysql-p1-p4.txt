@@ -1,0 +1,109 @@
+Fixit Drive — P1–P4 + v9 MySQL staging acceptance
+Run: 2026-12-07 04:22Z | MariaDB 11.8.9 @127.0.0.1:3307
+
+== 0. boot: MySQL staging database (v9: P1–P4 + catalogue) ==
+DB: spares@127.0.0.1:3307/fixit_p14
+  [PASS] staging database recreated
+  [PASS] staging copy prepared (simulator gateway, e-mails off)
+  [PASS] seed.php demo (127-part curated catalogue)
+  [PASS] seed.php catalog (10,200 generated parts + car DB + VIN patterns)
+  [PASS] API server up
+
+== 1. v9: catalogue + car DB + VIN decoder ==
+  [PASS] parts catalogue ≥ 9,999 listings
+  [PASS] every part has a photograph reference
+  [PASS] every part has a ₹ price > 0
+  [PASS] every part has warranty wording
+  [PASS] every part has an OEM reference
+  [PASS] every part has ≥ 1 dealer offer (stock carrier)
+  [PASS] dealer offers across catalogue (19810)
+  [PASS] all offers carry stock counts
+  [PASS] fitment matched to specific models (7551 parts, 2776 universal)
+  [PASS] all 14 required car brands present
+  [PASS] car models ≥ 250 (complete Indian DB)
+  [PASS] every model has a sane year range + fuels
+  [PASS] vin_patterns seeded (verified WMI set)
+  [PASS] VIN: MA3… decodes to Maruti Suzuki
+  [PASS] VIN: position-10 year code K → 2019
+  [PASS] VIN: candidates are year-filtered models with parts coverage
+  [PASS] VIN: MAL… decodes to Hyundai
+  [PASS] VIN: MAT… decodes to Tata
+  [PASS] VIN: MZB… decodes to Kia
+  [PASS] VIN: unknown prefix fails gracefully (beta)
+  [PASS] VIN: too-short chassis rejected with hint
+
+== 2. P1: upgrades never wipe dealer data ==
+  [PASS] admin login
+  [PASS] customer OTP login
+  [PASS] dealer s3 login
+  [PASS] dealer creates a new listing on P01
+  [PASS] dealer edits price ₹415→₹445 and stock 14→22
+  [PASS] admin creates a new dealer
+  [PASS] new dealer portal login works
+  [PASS] admin creates coupon P1KEEP50
+  [PASS] order placed on the dealer listing (COD)
+  [PASS] dealer accepts the order
+  [PASS] parcel dispatched → delivered → commission accrues
+  [PASS] payout created for the accrued balance
+  [PASS] payout paid (UTR-P1-0001)
+  [PASS] upgrade run #1 (default mode)
+  [PASS] upgrade run #2 (default mode)
+  [PASS] dealer listing survives both upgrades (price + stock as edited, minus the sold unit)
+  [PASS] new dealer survives both upgrades
+  [PASS] new dealer login still works after upgrades (password preserved)
+  [PASS] coupon P1KEEP50 survives both upgrades
+  [PASS] orders survive both upgrades
+  [PASS] order status survives (delivered)
+  [PASS] commission ledger identical after both upgrades (dealer balances intact)
+  [PASS] payout still paid with its UTR
+  [PASS] catalogue untouched by upgrades (10327 parts)
+  [PASS] car DB + VIN patterns untouched by upgrades
+
+== 3. P2: no demo-checkout fallback in production ==
+  [PASS] node unit test: outage keeps basket, no fake order, one server order on recovery (12 checks)
+  [PASS] checkout with API up → exactly one server order
+
+== 4. P3: courier + AWB live on each dealer's own parcel ==
+  [PASS] two-dealer basket prepared (s3 + s4 items)
+  [PASS] dealer s4 login (for the second parcel)
+  [PASS] multi-dealer order placed
+  [PASS] dealer s3 ships own parcel (Delhivery / AWB100000S3)
+  [PASS] dealer s4 ships own parcel (Xpressbees / AWB200000S4)
+  [PASS] both parcels carry their OWN courier + AWB
+  [PASS] shared orders.courier/tracking_no NOT written by dealer ship
+  [PASS] admin dispatch queue shows both parcels
+  [PASS] customer order view shows both parcels with tracking
+  [PASS] dealer s4 corrects own AWB (AWB200001S4)
+  [PASS] dealer A's tracking intact after B's update
+  [PASS] dealer s3 order list shows s3's parcel only
+
+== 5. P4: atomic payouts + payment-vs-expiry race ==
+  [PASS] second payout created (parallel-pay target)
+  [PASS] two SIMULTANEOUS payout pays → exactly one succeeds
+  [PASS] payout has exactly one final state + one UTR
+  [PASS] ledger rows flipped to paid exactly once
+  [PASS] exactly one audit entry for the payout
+  [PASS] exactly one payout-released notification
+  [PASS] payout pay retry after success → 409 no-op
+  [PASS] retry adds no extra audit entry or ledger change
+  [PASS] online order via simulator
+  [PASS] simulated payment success → order confirmed
+  [PASS] payment recorded, order confirmed
+  [PASS] paid order NOT cancelled by the expiry job
+  [PASS] stock NOT restored for a paid order (reservation kept)
+  [PASS] unpaid order expired: cancelled + stock restored once
+  [PASS] late payment refused for a cancelled order (409)
+  [PASS] captured-after-cancel payment recorded (paid) + flagged for refund
+  [PASS] no double stock restore after the late payment
+  [PASS] cron re-run restores nothing more (idempotent expiry)
+
+== 6. P4: razorpay verify/webhook claim (test keys) ==
+  [PASS] pay/verify confirms the payment
+  [PASS] pay/verify retry is idempotent (already_paid)
+  [PASS] webhook after verify is idempotent (already_paid)
+  [PASS] exactly ONE confirmed event across verify+verify+webhook
+  [PASS] simultaneous payment vs expiry → exactly one consistent outcome
+
+==========================================
+P1–P4 + v9 STAGING RESULT: 88 passed, 0 failed
+==========================================

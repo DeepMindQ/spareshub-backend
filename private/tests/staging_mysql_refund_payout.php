@@ -144,9 +144,9 @@ return [
 ];' . "\n");
 step('staging copy prepared (OTP via SMS hook, e-mails off)', true);
 
-exec(sprintf('cd %s && %s seed.php 2>&1', escapeshellarg($TMP . '/private'), escapeshellarg($PHP)), $out, $rc);
+exec(sprintf('cd %s && %s seed.php demo 2>&1', escapeshellarg($TMP . '/private'), escapeshellarg($PHP)), $out, $rc);
 $seedLog = implode("\n", $out);
-step('seed.php on MySQL (schema v2..v8 ensured)', $rc === 0 && strpos($seedLog, '[1h] v8 ensured') !== false, substr($seedLog, -200));
+step('seed.php demo on MySQL (schema v2..v9 ensured)', $rc === 0 && strpos($seedLog, '[1i] v9 ensured') !== false, substr($seedLog, -200));
 
 @shell_exec("pkill -f 'php -S 127.0.0.1:{$HTTP_PORT}' 2>/dev/null");
 usleep(300000);

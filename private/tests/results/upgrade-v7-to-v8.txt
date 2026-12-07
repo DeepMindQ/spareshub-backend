@@ -1,10 +1,13 @@
+Fixit Drive — v7→v8 upgrade + backup/restore acceptance (re-run on v9 P1–P4 codebase)
+Run: 2026-12-07 04:22Z | MariaDB 11.8.9 @127.0.0.1:3307
+
 == 0. obtain the previous release (v7 @ a6bd090290) ==
   [PASS] v7 release cloned from GitHub @ a6bd090290
 == 1. seed the v7 database (previous release) ==
   [PASS] v7 seed: catalog landed (exit code tolerated — known v7 MySQL seeder bug)
   [PASS] v7 schema: NO v8 columns yet (commission_ledger.return_id absent)
   [PASS] demo data seeded on the v7 schema (orders, staff, returns, ledger)
-  v7 state: {"orders":47,"users":20,"staff":5,"returns":8,"ledger_rows":42,"ledger_net":213361.2,"per_seller":[{"seller_id":"s10","s":9770.8},{"seller_id":"s11","s":9900},{"seller_id":"s12","s":24665.2},{"seller_id":"s13","s":3067.8},{"seller_id":"s14","s":42072},{"seller_id":"s2","s":28632.4},{"seller_id":"s3","s":42303.8},{"seller_id":"s4","s":28715},{"seller_id":"s5","s":17956.2},{"seller_id":"s6","s":5951.2},{"seller_id":"s8","s":326.8}],"payouts":2,"first_order":"FDX-261023-8615"}
+  v7 state: {"orders":43,"users":20,"staff":5,"returns":8,"ledger_rows":39,"ledger_net":201417.8,"per_seller":[{"seller_id":"s1","s":3942.4},{"seller_id":"s10","s":52955.8},{"seller_id":"s11","s":4901.6},{"seller_id":"s12","s":43700.8},{"seller_id":"s14","s":10042.8},{"seller_id":"s2","s":14264.4},{"seller_id":"s3","s":39419.2},{"seller_id":"s4","s":2182.4},{"seller_id":"s5","s":22189.6},{"seller_id":"s6","s":2534.4},{"seller_id":"s7","s":1751},{"seller_id":"s8","s":3533.4}],"payouts":3,"first_order":"FDX-261022-7A3E"}
   [PASS] v7 state is non-trivial (orders + returns + ledger rows + staff)
 == 2. deploy the CURRENT package (v8) over the v7 data ==
   [PASS] v8 seed.php self-upgrade runs clean on MySQL
@@ -14,7 +17,7 @@
   [PASS] RETURN CASES survive the upgrade
   [PASS] DEALER LEDGER BALANCES survive the upgrade (per-seller, to the paisa)
   [PASS] payout history survives
-  [PASS] first order number intact (FDX-261023-8615)
+  [PASS] first order number intact (FDX-261022-7A3E)
 == 3. smoke order on the upgraded build ==
   [PASS] upgraded API server up
   [PASS] existing admin login still works after the upgrade
