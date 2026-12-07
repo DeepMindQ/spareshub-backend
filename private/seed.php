@@ -1,21 +1,48 @@
 <?php
-/* Fixit Drive — database seeder.
+/* Fixit Drive — database seeder / upgrader.
    Usage:
-     CLI : php seed.php            (from the private/ directory)
-     Web : /api/seed?token=<seed_token from config.php>   (one-time, then change the token)
-   Loads schema (if tables missing), wipes CATALOG tables only (orders/users kept),
-   imports seed.json and creates the admin account. */
+     CLI : php seed.php              (upgrade — the SAFE default)
+           php seed.php upgrade      (same as above)
+           php seed.php demo         (reload the 127-part demo catalogue — WIPES catalog tables)
+           php seed.php catalog      (refresh car DB + generate the 10,000+ part catalogue)
+     Web : /api/seed?token=<seed_token>&mode=upgrade|demo|catalog   (default: upgrade)
+
+   P1 (catalogue-preserving upgrades): `upgrade` ONLY ensures the schema
+   (v2..v9 self-upgrade DDL, idempotent) plus the admin/dealer bootstrap
+   accounts when missing. It NEVER deletes sellers, parts, offers, stock,
+   coupons, orders, shipments or commission_ledger rows — running it twice
+   must leave every dealer edit and balance untouched. `demo` (the old
+   behaviour) and `catalog` are explicit, destructive-for-their-scope demo
+   loaders and refuse to run once config.php has 'demo' => false. */
 declare(strict_types=1);
 require __DIR__ . '/bootstrap.php';
 
 $is_web = PHP_SAPI !== 'cli';
+$mode = 'upgrade';
 if ($is_web) {
     cors();
     if (!hash_equals((string)$GLOBALS['SH_CFG']['seed_token'], qp('token'))) fail('bad_seed_token', 403);
+    $m = strtolower(qp('mode', 'upgrade'));
+    if (in_array($m, ['upgrade', 'demo', 'catalog'], true)) $mode = $m;
+} else {
+    foreach (array_slice($GLOBALS['argv'] ?? [], 1) as $arg) {
+        $a = strtolower(ltrim($arg, '-'));
+        if (in_array($a, ['demo', 'catalog', 'catalogue', 'upgrade'], true)) {
+            $mode = $a === 'catalogue' ? 'catalog' : $a;
+        }
+    }
+}
+
+/* destructive demo loaders are refused on a live store */
+if ($mode !== 'upgrade' && ($GLOBALS['SH_CFG']['demo'] ?? true) === false) {
+    $msg = "REFUSED: '$mode' seeder is disabled (config.php 'demo' => false) — this store holds real data.\n";
+    if ($is_web) fail('demo_disabled', 403);
+    fwrite(STDERR, $msg);
+    exit(1);
 }
 
 echo $is_web ? '<pre style="font:13px/1.5 monospace;background:#0A1220;color:#9fe3b0;padding:20px;border-radius:8px">' : '';
-echo "Fixit Drive seeder\n==================\n";
+echo "Fixit Drive seeder (mode: $mode)\n================================\n";
 
 $pdo = db();
 $driver = $GLOBALS['SH_CFG']['db']['driver'] ?? 'mysql';
@@ -349,6 +376,128 @@ if ($driver === 'mysql') { try { $pdo->exec('ALTER TABLE commission_ledger ADD I
 else { try { $pdo->exec('CREATE INDEX IF NOT EXISTS idx_cl_return ON commission_ledger(return_id)'); } catch (Throwable $e) {} }
 echo "[1h] v8 ensured (ledger return_id + src_ledger_id — reversals tied to their origin)\n";
 
+/* ---- self-upgrade: v9 OEM VIN/chassis decoder patterns (idempotent) ----
+   vin_patterns maps a chassis WMI prefix (+ optional VDS model-code regex)
+   to a car_models row; /api/vin/decode reads this table. Seeded from
+   private/vin_db.php by the v9 block below — the table itself is additive. */
+$v9_mysql = [
+ 'CREATE TABLE IF NOT EXISTS vin_patterns (
+  id INT AUTO_INCREMENT PRIMARY KEY, wmi VARCHAR(8) NOT NULL,
+  brand VARCHAR(120) NOT NULL, model VARCHAR(120) NULL,
+  code VARCHAR(24) NULL, year_from INT NULL, year_to INT NULL, fuel VARCHAR(20) NULL,
+  src VARCHAR(255) NULL, sort INT NOT NULL DEFAULT 0,
+  KEY idx_vp_wmi (wmi, sort), KEY idx_vp_model (brand, model))',
+];
+$v9_sqlite = [
+ 'CREATE TABLE IF NOT EXISTS vin_patterns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, wmi TEXT NOT NULL,
+  brand TEXT NOT NULL, model TEXT,
+  code TEXT, year_from INTEGER, year_to INTEGER, fuel TEXT,
+  src TEXT, sort INTEGER NOT NULL DEFAULT 0)',
+ 'CREATE INDEX IF NOT EXISTS idx_vp_wmi ON vin_patterns(wmi, sort)',
+ 'CREATE INDEX IF NOT EXISTS idx_vp_model ON vin_patterns(brand, model)',
+];
+foreach (($driver === 'mysql' ? $v9_mysql : $v9_sqlite) as $u) { try { $pdo->exec($u); } catch (Throwable $e) { /* already there */ } }
+echo "[1i] v9 ensured (vin_patterns — OEM chassis decoder table)\n";
+
+/* ---- v9: refresh the VIN pattern seed (idempotent upsert, never deletes) ---- */
+{
+    $vinSeedFile = __DIR__ . '/vin_db.php';
+    if (is_file($vinSeedFile)) {
+        $vinSeed = require $vinSeedFile;
+        $nPat = 0; $nNew = 0;
+        $stV = $pdo->prepare('INSERT INTO vin_patterns (wmi, brand, model, code, year_from, year_to, fuel, src, sort) VALUES (?,?,?,?,?,?,?,?,?)');
+        $stE = $pdo->prepare('SELECT id FROM vin_patterns WHERE wmi = ? AND brand = ? AND ((model IS NULL AND ? IS NULL) OR model = ?) AND ((code IS NULL AND ? IS NULL) OR code = ?)');
+        foreach ($vinSeed['patterns'] as $i => $p) {
+            $model = $p['model'] ?? null; $code = $p['code'] ?? null;
+            $stE->execute([$p['wmi'], $p['brand'], $model, $model, $code, $code]);
+            if ($stE->fetch()) { $nPat++; continue; }          /* already seeded — keep the row (and any admin edits) */
+            $stV->execute([$p['wmi'], $p['brand'], $model, $code,
+                           $p['year_from'] ?? null, $p['year_to'] ?? null, $p['fuel'] ?? null,
+                           $p['src'] ?? null, $i]);
+            $nNew++; $nPat++;
+        }
+        echo "[1j] v9 vin_patterns ensured: $nPat rows ($nNew newly seeded — duplicates never inserted)\n";
+    }
+}
+
+/* =====================================================================
+   Mode branches. Everything above is catalogue-preserving (P1).
+   ===================================================================== */
+
+/* ---- admin + dealer bootstrap accounts (every mode; never destructive) ---- */
+function ensure_accounts(PDO $pdo, bool $forceDemoLogin): void {
+    $cfg = $GLOBALS['SH_CFG'];
+    $email = $cfg['admin_email']; $pass = $cfg['admin_seed_password'];
+    $chk = $pdo->prepare('SELECT id FROM users WHERE email = ?'); $chk->execute([$email]);
+    if (!$chk->fetch()) {
+        $pdo->prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?,?,?,?)')
+            ->execute(['Store Admin', $email, password_hash($pass, PASSWORD_DEFAULT), 'admin']);
+        echo "[A] admin created — email: $email  password: $pass  (CHANGE IT after first login)\n";
+    } else {
+        $pdo->prepare("UPDATE users SET role = 'admin', is_active = 1 WHERE email = ?")->execute([$email]);
+        echo "[A] admin already exists (role ensured): $email\n";
+    }
+
+    /* demo dealer login on seller s3: in upgrade mode only attach when s3 has
+       no login yet (an existing dealer password is NEVER reset by an upgrade) */
+    $dEmail = strtolower((string)($cfg['dealer_email'] ?? 'dealer@fixitdrive.local'));
+    $dPass  = (string)($cfg['dealer_seed_password'] ?? 'Dealer@12345');
+    if ($dEmail !== '' && $dPass !== '') {
+        if ($forceDemoLogin) {
+            /* demo mode: keep the login unique on s3 (legacy behaviour) */
+            $chk = $pdo->prepare('SELECT id FROM sellers WHERE email = ? AND id <> ?'); $chk->execute([$dEmail, 's3']);
+            $other = $chk->fetchColumn();
+            if ($other) $pdo->prepare('UPDATE sellers SET email = NULL, password_hash = NULL WHERE id = ?')->execute([$other]);
+            $pdo->prepare('UPDATE sellers SET email = ?, password_hash = ? WHERE id = ?')
+                ->execute([$dEmail, password_hash($dPass, PASSWORD_DEFAULT), 's3']);
+            $nm = $pdo->prepare('SELECT name FROM sellers WHERE id = ?'); $nm->execute(['s3']);
+            echo '[D] dealer login on s3 (' . ($nm->fetchColumn() ?: 'n/a') . ") — email: $dEmail  password: $dPass  (CHANGE IT after first login)\n";
+        } else {
+            $chk = $pdo->prepare("SELECT id FROM sellers WHERE id = 's3' AND (email IS NULL OR email = '' OR password_hash IS NULL OR password_hash = '')");
+            $chk->execute();
+            if ($chk->fetch()) {
+                $pdo->prepare('UPDATE sellers SET email = COALESCE(NULLIF(email, \'\'), ?), password_hash = COALESCE(password_hash, ?) WHERE id = ?')
+                    ->execute([$dEmail, password_hash($dPass, PASSWORD_DEFAULT), 's3']);
+                echo "[D] dealer login bootstrapped on s3 — email: $dEmail  password: $dPass  (CHANGE IT after first login)\n";
+            } else {
+                echo "[D] dealer login on s3 already present (left untouched)\n";
+            }
+        }
+    }
+}
+
+function catalog_stats(PDO $pdo): string {
+    $n = fn(string $q) => (int)$pdo->query($q)->fetchColumn();
+    return sprintf('sellers %d · parts %d · offers %d · fitment rows %d · coupons %d · car models %d · orders %d · ledger rows %d',
+        $n('SELECT COUNT(*) FROM sellers'), $n('SELECT COUNT(*) FROM parts'), $n('SELECT COUNT(*) FROM offers'),
+        $n('SELECT COUNT(*) FROM fitment'), $n('SELECT COUNT(*) FROM coupons'), $n('SELECT COUNT(*) FROM car_models'),
+        $n('SELECT COUNT(*) FROM orders'), $n('SELECT COUNT(*) FROM commission_ledger'));
+}
+
+if ($mode === 'upgrade') {
+    ensure_accounts($pdo, false);
+    setting_set('upgraded_at', now_utc());
+    if (setting('seeded_at') === null) setting_set('seeded_at', now_utc());
+    echo "\nUPGRADE DONE — catalogue preserved (nothing was deleted).\n  now: " . catalog_stats($pdo) . "\n";
+    echo $is_web ? '</pre>' : "";
+    exit(0);
+}
+
+if ($mode === 'catalog') {
+    /* refresh the Indian car DB + generate the large catalogue (P9 requirement).
+       Touches only its own generated id range (P1001+) — dealer listings survive. */
+    require __DIR__ . '/catalog_seed.php';
+    catalog_seed_run($pdo, $driver);
+    ensure_accounts($pdo, false);
+    setting_set('catalog_seeded_at', now_utc());
+    echo "\nCATALOG DONE — now: " . catalog_stats($pdo) . "\n";
+    echo $is_web ? '</pre>' : "";
+    exit(0);
+}
+
+/* ============================ mode: demo ============================ */
+
 $seedFile = __DIR__ . '/seed.json';
 if (!is_file($seedFile)) { echo "ERROR: seed.json not found\n"; exit(1); }
 $seed = json_decode(file_get_contents($seedFile), true);
@@ -417,32 +566,8 @@ $st = $pdo->prepare('INSERT INTO coupons (code, pct, flat, free_ship, cap, min_o
 foreach ($seed['coupons'] as $c) $st->execute([$c['code'], $c['pct'], $c['flat'], (int)$c['ship'], $c['cap'], $c['min'], $c['label_en'], $c['label_hi'], $c['label_mr']]);
 echo "[7] coupons: " . count($seed['coupons']) . "\n";
 
-/* ---- admin user ---- */
-$cfg = $GLOBALS['SH_CFG'];
-$email = $cfg['admin_email']; $pass = $cfg['admin_seed_password'];
-$chk = $pdo->prepare('SELECT id FROM users WHERE email = ?'); $chk->execute([$email]);
-if (!$chk->fetch()) {
-    $pdo->prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?,?,?,?)')
-        ->execute(['Store Admin', $email, password_hash($pass, PASSWORD_DEFAULT), 'admin']);
-    echo "[8] admin created — email: $email  password: $pass  (CHANGE IT after first login)\n";
-} else {
-    $pdo->prepare("UPDATE users SET role = 'admin', is_active = 1 WHERE email = ?")->execute([$email]);
-    echo "[8] admin already exists (role ensured): $email\n";
-}
-
-/* ---- v3: demo dealer login on seller s3 (dealer portal) ---- */
-$dEmail = strtolower((string)($cfg['dealer_email'] ?? 'dealer@fixitdrive.local'));
-$dPass  = (string)($cfg['dealer_seed_password'] ?? 'Dealer@12345');
-if ($dEmail !== '' && $dPass !== '') {
-    /* move the dealer login to whoever owns the email (keeps it unique), then attach to s3 */
-    $chk = $pdo->prepare('SELECT id FROM sellers WHERE email = ? AND id <> ?'); $chk->execute([$dEmail, 's3']);
-    $other = $chk->fetchColumn();
-    if ($other) $pdo->prepare('UPDATE sellers SET email = NULL, password_hash = NULL WHERE id = ?')->execute([$other]);
-    $pdo->prepare('UPDATE sellers SET email = ?, password_hash = ? WHERE id = ?')
-        ->execute([$dEmail, password_hash($dPass, PASSWORD_DEFAULT), 's3']);
-    $nm = $pdo->prepare('SELECT name FROM sellers WHERE id = ?'); $nm->execute(['s3']);
-    echo '[9] dealer login on s3 (' . ($nm->fetchColumn() ?: 'n/a') . ") — email: $dEmail  password: $dPass  (CHANGE IT after first login)\n";
-}
+/* ---- admin + demo dealer login (demo mode: legacy reset behaviour) ---- */
+ensure_accounts($pdo, true);
 
 setting_set('seeded_at', now_utc());
 $pdo->commit();
@@ -450,5 +575,5 @@ $pdo->commit();
 foreach ($resetAuto as $t) {
     try { $pdo->exec("ALTER TABLE `$t` AUTO_INCREMENT = 1"); } catch (Throwable $e) { /* already at 1 */ }
 }
-echo "\nDONE. " . ($is_web ? "DELETE or rename seed.json exposure risk is none; now CHANGE the seed_token in config.php." : "You can now reseed anytime; orders and users are never touched.") . "\n";
+echo "\nDEMO SEED DONE. " . ($is_web ? "Now CHANGE the seed_token in config.php." : "Orders and users were never touched; re-run with 'demo' to reload the catalogue.") . "\n";
 echo $is_web ? '</pre>' : "";
