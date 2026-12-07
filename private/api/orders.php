@@ -205,7 +205,10 @@ function api_order_create(): void {
                                                   'amount' => round($r['total'] * 100), 'currency' => 'INR'] : null)]);
 }
 
-/* POST /api/pay/verify  {order_no, razorpay_order_id, razorpay_payment_id, razorpay_signature} */
+/* POST /api/pay/verify  {order_no, razorpay_order_id, razorpay_payment_id, razorpay_signature}
+   P4: confirmation goes through order_payment_claim() — one transaction, row
+   lock, conditional update. Safe under the expiry job's concurrent cancel and
+   idempotent on retries (no duplicate order_events, no second ledger effect). */
 function api_pay_verify(): void {
     require_method('POST');
     $in = json_in();
@@ -215,22 +218,20 @@ function api_pay_verify(): void {
     $expect = hash_hmac('sha256', ($in['razorpay_order_id'] ?? '') . '|' . ($in['razorpay_payment_id'] ?? ''), $rzp['key_secret']);
     if (!hash_equals($expect, $sig)) fail('bad_signature', 400);
 
-    $pdo = db(); $now = now_utc();
-    $st = $pdo->prepare("SELECT * FROM orders WHERE order_no = ? AND razorpay_order_id = ?");
+    $pdo = db();
+    $st = $pdo->prepare('SELECT id FROM orders WHERE order_no = ? AND razorpay_order_id = ?');
     $st->execute([(string)($in['order_no'] ?? ''), (string)($in['razorpay_order_id'] ?? '')]);
     $o = $st->fetch();
     if (!$o) fail('order_not_found', 404);
-    if ($o['payment_status'] !== 'paid') {
-        $pdo->prepare("UPDATE orders SET payment_status = 'paid', order_status = 'confirmed', razorpay_payment_id = ?, updated_at = ? WHERE id = ?")
-            ->execute([(string)($in['razorpay_payment_id'] ?? ''), $now, $o['id']]);
-        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
-            ->execute([$o['id'], 'confirmed', 'Payment received online (Razorpay)', $now]);
-    }
+
+    $outcome = order_payment_claim((int)$o['id'], (string)($in['razorpay_payment_id'] ?? ''), 'Payment received online (Razorpay)');
     $st = $pdo->prepare('SELECT * FROM orders WHERE id = ?'); $st->execute([$o['id']]);
-    ok_out(['order' => order_to_api($st->fetch())]);
+    ok_out(['order' => order_to_api($st->fetch()), 'claim' => $outcome]);
 }
 
-/* POST /api/pay/webhook — Razorpay webhook (configure in dashboard: /api/pay/webhook) */
+/* POST /api/pay/webhook — Razorpay webhook (configure in dashboard: /api/pay/webhook)
+   P4: same atomic claim as pay/verify — verify + webhook racing each other is
+   idempotent (exactly one 'confirmed' event, no double ledger effect). */
 function api_pay_webhook(): void {
     require_method('POST');
     $raw = file_get_contents('php://input') ?? '';
@@ -242,17 +243,15 @@ function api_pay_webhook(): void {
     $type = $ev['event'] ?? '';
     if ($type !== 'payment.captured' && $type !== 'order.paid') ok_out(['ignored' => $type]);
 
-    $pdo = db(); $now = now_utc();
+    $pdo = db();
     $rzo = $ev['payload']['payment']['entity']['order_id'] ?? $ev['payload']['order']['entity']['id'] ?? '';
     $rzp = $ev['payload']['payment']['entity']['id'] ?? null;
-    $st = $pdo->prepare('SELECT * FROM orders WHERE razorpay_order_id = ?');
+    $st = $pdo->prepare('SELECT id FROM orders WHERE razorpay_order_id = ?');
     $st->execute([$rzo]);
     $o = $st->fetch();
-    if ($o && $o['payment_status'] !== 'paid') {
-        $pdo->prepare("UPDATE orders SET payment_status = 'paid', order_status = 'confirmed', razorpay_payment_id = ?, updated_at = ? WHERE id = ?")
-            ->execute([$rzp, $now, $o['id']]);
-        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
-            ->execute([$o['id'], 'confirmed', 'Payment captured (webhook)', $now]);
+    if ($o) {
+        $outcome = order_payment_claim((int)$o['id'], (string)$rzp, 'Payment captured (webhook)');
+        ok_out(['processed' => true, 'claim' => $outcome]);
     }
     ok_out(['processed' => true]);
 }

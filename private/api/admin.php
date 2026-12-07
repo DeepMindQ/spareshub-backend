@@ -1574,30 +1574,56 @@ function api_admin_payouts(): void {
     ok_out(['payouts' => $rows, 'total' => $total, 'page' => $page, 'pages' => max(1, (int)ceil($total / $per)), 'sums' => $sums]);
 }
 
-/* ---------- POST /api/admin/payout_action  {id, action: pay|cancel, utr?, note?} ---------- */
+/* ---------- POST /api/admin/payout_action  {id, action: pay|cancel, utr?, note?} ----------
+   P4: 'pay' is an ATOMIC CLAIM — one transaction, row lock (SELECT ... FOR
+   UPDATE) and a conditional UPDATE on status='processing'. Two admins paying
+   the same payout simultaneously (or a double-click) produce exactly one
+   outcome: the first flips payouts+commission_ledger together, the second
+   gets 409 not_processing. Retrying after success is a clean no-op: no
+   second ledger flip, no duplicate notification or audit entry. */
 function api_admin_payout_action(): void {
     require_method('POST');
     require_perm('finance.payout');
     $in = json_in();
     $pdo = db();
-    $st = $pdo->prepare('SELECT p.*, s.name AS seller_name FROM payouts p LEFT JOIN sellers s ON s.id = p.seller_id WHERE p.id = ?');
-    $st->execute([(int)($in['id'] ?? 0)]);
-    $p = $st->fetch();
-    if (!$p) fail('not_found', 404);
-    if ($p['status'] !== 'processing') fail('not_processing', 409);
     $action = (string)($in['action'] ?? '');
     $now = now_utc();
+
     if ($action === 'pay') {
         $utr = preg_replace('/[^A-Za-z0-9\-]/', '', strtoupper(trim((string)($in['utr'] ?? ''))));
         if ($utr === '') fail('utr_required', 422);
-        $pdo->prepare("UPDATE payouts SET status = 'paid', utr = ?, note = COALESCE(NULLIF(?, ''), note), paid_at = ? WHERE id = ?")
-            ->execute([$utr, trim((string)($in['note'] ?? '')), $now, $p['id']]);
-        $pdo->prepare("UPDATE commission_ledger SET status = 'paid', paid_at = ? WHERE payout_id = ?")->execute([$now, $p['id']]);
+        $isSqlite = (($GLOBALS['SH_CFG']['db']['driver'] ?? 'mysql') === 'sqlite');
+        $pdo->beginTransaction();
+        try {
+            $st = $pdo->prepare('SELECT p.*, s.name AS seller_name FROM payouts p LEFT JOIN sellers s ON s.id = p.seller_id WHERE p.id = ?' . ($isSqlite ? '' : ' FOR UPDATE'));
+            $st->execute([(int)($in['id'] ?? 0)]);
+            $p = $st->fetch();
+            if (!$p) { $pdo->rollBack(); fail('not_found', 404); }
+            if ($p['status'] !== 'processing') { $pdo->rollBack(); fail('not_processing', 409, ['status' => $p['status']]); }
+
+            /* both flips inside the SAME transaction — all or nothing */
+            $upd = $pdo->prepare("UPDATE payouts SET status = 'paid', utr = ?, note = COALESCE(NULLIF(?, ''), note), paid_at = ? WHERE id = ? AND status = 'processing'");
+            $upd->execute([$utr, trim((string)($in['note'] ?? '')), $now, $p['id']]);
+            if (!$upd->rowCount()) { $pdo->rollBack(); fail('not_processing', 409, ['status' => 'processing-claimed']); }
+            $pdo->prepare("UPDATE commission_ledger SET status = 'paid', paid_at = ? WHERE payout_id = ? AND status <> 'paid'")
+                ->execute([$now, $p['id']]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
         dealer_notify((string)$p['seller_id'], 'payout', 'Payout ' . $p['payout_no'] . ' released',
             '₹' . number_format((float)$p['net'], 0) . ' paid (UTR ' . $utr . '). It will reflect in your bank within 24-48h.', '#/payouts');
         admin_log('payout_pay', 'payout', (string)$p['payout_no'], 'UTR ' . $utr . ' ₹' . number_format((float)$p['net'], 0));
         ok_out(['id' => (int)$p['id'], 'status' => 'paid', 'utr' => $utr]);
     }
+
+    $st = $pdo->prepare('SELECT p.*, s.name AS seller_name FROM payouts p LEFT JOIN sellers s ON s.id = p.seller_id WHERE p.id = ?');
+    $st->execute([(int)($in['id'] ?? 0)]);
+    $p = $st->fetch();
+    if (!$p) fail('not_found', 404);
+    if ($p['status'] !== 'processing') fail('not_processing', 409);
+
     if ($action === 'cancel') {
         $pdo->prepare("UPDATE payouts SET status = 'cancelled', note = COALESCE(NULLIF(?, ''), note) WHERE id = ?")
             ->execute([trim((string)($in['note'] ?? '')), $p['id']]);

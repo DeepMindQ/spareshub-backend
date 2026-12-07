@@ -332,6 +332,68 @@ function shipments_to_api(array $o, array $items): array {
     return $out;
 }
 
+/* ---------- v9 (P4): atomic payment claim ----------
+   Exactly one winner between a payment confirmation (pay/verify or the
+   Razorpay webhook) and the unpaid-order expiry job (cron.php). Both sides
+   claim the SAME order row inside a transaction with SELECT ... FOR UPDATE
+   and a conditional UPDATE, so no interleaving can double-write.
+
+   Returns one of:
+     'paid'            — this call confirmed the payment (fresh transition)
+     'already_paid'    — idempotent retry: the order was already paid
+     'paid_after_cancel' — the expiry job won first; the captured payment is
+                           recorded (payment_status='paid', order stays
+                           cancelled) and a finance risk flag is raised for
+                           the refund. Stock is NOT touched again.
+   Locking note: MariaDB/InnoDB row-lock; SQLite serialises writers, and
+   the conditional UPDATE guard keeps the claim correct there too. */
+function order_payment_claim(int $orderId, string $gatewayPaymentId, string $note): string {
+    $pdo = db();
+    $now = now_utc();
+    $pdo->beginTransaction();
+    try {
+        /* row-lock on MySQL/MariaDB (SQLite has no FOR UPDATE — writers serialise) */
+        $isSqlite = (($GLOBALS['SH_CFG']['db']['driver'] ?? 'mysql') === 'sqlite');
+        $st = $pdo->prepare('SELECT * FROM orders WHERE id = ?' . ($isSqlite ? '' : ' FOR UPDATE'));
+        $st->execute([$orderId]);
+        $o = $st->fetch();
+        if (!$o) { $pdo->rollBack(); return 'not_found'; }
+
+        if ((string)$o['payment_status'] === 'paid') {          /* idempotent retry */
+            $pdo->commit();
+            return 'already_paid';
+        }
+        if ($o['order_status'] === 'cancelled') {               /* expiry won the race */
+            $pdo->prepare("UPDATE orders SET payment_status = 'paid', razorpay_payment_id = COALESCE(razorpay_payment_id, ?), updated_at = ? WHERE id = ?")
+                ->execute([$gatewayPaymentId !== '' ? $gatewayPaymentId : null, $now, $orderId]);
+            $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
+                ->execute([$orderId, 'payment_after_cancel',
+                           'Payment captured AFTER auto-cancel (' . $note . ') — money taken for a cancelled order; refund due to the customer', $now]);
+            /* finance must see it: open a risk flag on the order */
+            try {
+                $pdo->prepare("INSERT INTO risk_flags (kind, entity_id, seller_id, reason, severity, status, created_by, created_at)
+                               VALUES ('order', ?, NULL, CONCAT('Payment captured after auto-cancel — refund due: Rs ', ?), 'high', 'open', 'system', ?)")
+                    ->execute([$o['order_no'], number_format((float)$o['total'], 2, '.', ''), $now]);
+            } catch (Throwable $e) { /* risk flag never blocks the claim */ }
+            $pdo->commit();
+            return 'paid_after_cancel';
+        }
+
+        /* fresh transition: pending -> paid, placed/confirmed -> confirmed */
+        $upd = $pdo->prepare("UPDATE orders SET payment_status = 'paid', order_status = 'confirmed', razorpay_payment_id = ?, updated_at = ?
+                              WHERE id = ? AND payment_status <> 'paid'");
+        $upd->execute([$gatewayPaymentId !== '' ? $gatewayPaymentId : null, $now, $orderId]);
+        if (!$upd->rowCount()) { $pdo->rollBack(); return 'already_paid'; }
+        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
+            ->execute([$orderId, 'confirmed', $note, $now]);
+        $pdo->commit();
+        return 'paid';
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
 /* ---------- misc ---------- */
 function now_utc(): string { return gmdate('Y-m-d H:i:s'); }
 function rand_token(int $len = 8): string { return substr(bin2hex(random_bytes(intdiv($len, 2) + 2)), 0, $len); }

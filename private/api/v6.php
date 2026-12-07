@@ -247,10 +247,12 @@ function api_pay_simulate(): void {
 
     $now = now_utc();
     if ($outcome === 'success') {
-        $pdo->prepare("UPDATE orders SET payment_status = 'paid', order_status = 'confirmed', razorpay_payment_id = ?, updated_at = ? WHERE id = ?")
-            ->execute(['sim_' . rand_token(10), $now, $o['id']]);
-        $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
-            ->execute([$o['id'], 'confirmed', 'Payment received (UPI reference sim_' . substr((string)$o['order_no'], -4) . ')', $now]);
+        /* P4: the simulator confirms through the same atomic claim as
+           pay/verify + webhook — one winner vs the expiry job, idempotent */
+        $claim = order_payment_claim((int)$o['id'], 'sim_' . rand_token(10), 'Payment received (simulated gateway)');
+        if ($claim === 'paid_after_cancel') fail('order_cancelled', 409, ['claim' => $claim,
+            'hint' => 'the order was auto-cancelled while the payment window was open; the captured payment is recorded and flagged for refund']);
+        /* claim 'already_paid' is a safe retry — fall through to the response */
     } elseif ($outcome === 'failure') {
         $pdo->prepare("UPDATE orders SET payment_status = 'failed', updated_at = ? WHERE id = ?")->execute([$now, $o['id']]);
         $pdo->prepare('INSERT INTO order_events (order_id, status, note, created_at) VALUES (?,?,?,?)')
