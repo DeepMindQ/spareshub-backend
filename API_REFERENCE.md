@@ -14,6 +14,8 @@ Authentication: send `Authorization: Bearer <token>` (from OTP verify / login).
 | GET | `/products` | `?q=&cat=&brand=&min=&max=&model=&deal=1&sort=feat\|price_l\|price_h\|rating\|new&page=&limit=` | paged product list |
 | GET | `/products/{id}` | — | product + offers (per seller/condition) + fitment |
 | GET | `/announcements` | — | v5: active customer-facing announcements `[{id,title,body,at}]` (powers the storefront banner) |
+| POST | `/vin/decode` | `{vin}` | **v9 (beta)** OEM chassis decoder: `{brand, wmi, year?, confidence, candidates:[{model, year_from, year_to, fuels, parts_ready}]}`. Brand from the WMI prefix (verified SAE/WMI list — MA3 Maruti Suzuki, MAT Tata, MA1 Mahindra, MAL Hyundai, MZB Kia, MBJ Toyota, MAK Honda, MEE Renault, MZ7 MG, MEX VW/Skoda, MDH Nissan, MCA Jeep/Citroën, MAJ Ford, MAH Fiat, MA6/MCB GM India…), year from the standard position-10 code on 17-char VINs; candidates are the brand's models of that year with live parts counts — the storefront activates exact-fit parts for the chosen model. `422 vin_unknown_make` / `vin_too_short` degrade gracefully |
+| GET | `/vin/patterns` | — | **v9** the decoder's pattern table (admin/debug helper) |
 
 ## Auth
 
@@ -34,8 +36,8 @@ Authentication: send `Authorization: Bearer <token>` (from OTP verify / login).
 | POST | `/cart/validate` | `{items:[{pid,seller,cond,qty}], coupon, pin}` | server-priced cart + stock check |
 | POST | `/orders` 🔒 | `{items, addr:{...} \| addr_id, pay: cod\|upi\|card\|nb, coupon?, vehicle?}` | `{order, pay?}` — `addr_id` uses a saved address; one shipment row per dealer is created. When Razorpay is configured `pay={key, order_id, amount}`; without keys `pay={sim:true, order_no, amount}` for the simulated gateway (outcome screens) |
 | GET | `/orders/{order_no}` 🔒 | — | order detail + timeline (owner or admin) |
-| POST | `/pay/verify` | `{order_no, razorpay_order_id, razorpay_payment_id, razorpay_signature}` | marks the order paid after HMAC verification |
-| POST | `/pay/webhook` | Razorpay webhook (signature header) | idempotent payment capture |
+| POST | `/pay/verify` | `{order_no, razorpay_order_id, razorpay_payment_id, razorpay_signature}` | marks the order paid after HMAC verification — **v9 (P4)** through the atomic `order_payment_claim`: idempotent (`claim: already_paid` on retry), and a payment landing after auto-cancel is recorded as `payment_after_cancel` (order stays cancelled, `payment_status=paid`, high-severity risk flag for the refund) instead of re-confirming a cancelled order |
+| POST | `/pay/webhook` | Razorpay webhook (signature header) | idempotent payment capture (same atomic claim as pay/verify) |
 | GET | `/wishlist` 🔒 | — | part ids |
 | POST/DELETE | `/wishlist/{pid}` 🔒 | — | toggle |
 | POST | `/returns` 🔒 | `{order_no, part_id, seller_id, kind: return\|rto, qty?, reason, comment?}` | opens a return case for ONE item of one dealer's line. **v8**: `qty` (default = full line) is capped so total returned units never exceed the quantity ordered (`409 return_qty_exceeded`); the case tracks item + quantity, `amount = price × qty`; per-item return status rides on each shipment's items (`ret`, `ret_open`) |

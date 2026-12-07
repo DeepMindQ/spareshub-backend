@@ -80,24 +80,31 @@ Also set PHP version: cPanel → **MultiPHP Manager** → select domain → **PH
 
 ## Step 5 — Import the catalog (seed)
 
-Either:
-- cPanel → **Terminal** (available on most GoDaddy plans):
-  ```
-  cd ~/private && php seed.php
-  ```
-- or visit once in a browser:
-  ```
-  https://yourdomain.com/api/seed?token=YOUR_SEED_TOKEN
-  ```
+`seed.php` has three modes (P1 — catalogue-preserving upgrades):
 
-You should see counts: 18 categories, 15 sellers, 21 car brands, 175 models,
-127 parts, 293 offers, 580 fitment rows, 3 coupons — plus the seeded admin login
-**and the seeded demo dealer login** (seller s3 — Pune Genuine Parts Co.).
-The seeder also applies the **v2 schema upgrade** (users.is_blocked,
-orders.courier/tracking_no, admin_log) and the **v3 upgrade**
-(sellers.email/password_hash — dealer portal logins) automatically — safe to
-re-run on an existing install. Manual migration SQL: `private/upgrade-v2.sql`,
-`private/upgrade-v3.sql`.
+| command | what it does | wipes? |
+|---|---|---|
+| `php seed.php` (or `php seed.php upgrade`, or `/api/seed?token=…&mode=upgrade`) | **the safe default** — ensures the schema (v2…v9 self-upgrade DDL, idempotent) + bootstrap admin/dealer accounts when missing | **nothing** — dealers, listings, stock edits, coupons, orders, payouts, ledger all survive |
+| `php seed.php demo` (`&mode=demo`) | reloads the 127-part curated demo catalogue | catalogue tables (refuses once `demo = false`) |
+| `php seed.php catalog` (`&mode=catalog`) | refreshes the Indian car DB and (re)generates the 10,200-part catalogue — touches only its own generated range (P1001+) | only generated parts |
+
+First install (cPanel → **Terminal** on most GoDaddy plans):
+
+```
+cd ~/private && php seed.php demo && php seed.php catalog
+```
+- or visit once in a browser:
+```
+https://yourdomain.com/api/seed?token=YOUR_SEED_TOKEN&mode=demo
+https://yourdomain.com/api/seed?token=YOUR_SEED_TOKEN&mode=catalog
+```
+
+You should see counts: 18 categories, 15 sellers, 29+ car brands, 300+ models,
+**10,327 parts, ~19,800 offers, ~42,000 fitment rows**, 3 coupons — plus the
+seeded admin login **and the seeded demo dealer login** (seller s3 — Pune
+Genuine Parts Co.). Upgrades apply automatically (v2…v9, safe to re-run on an
+existing install); manual migration SQL: `private/upgrade-v2.sql` …
+`private/upgrade-v9.sql`.
 
 **Then change `seed_token` in config.php** (prevents re-running).
 
@@ -145,15 +152,30 @@ clones the v7 release, seeds it with data, deploys the current package over
 it, verifies orders/staff/returns/dealer balances survive, runs a fresh order
 on the upgraded build, then demonstrates mysqldump backup -> drop -> restore.
 
+**4. P1–P4 + v9 acceptance** — `staging_mysql_p1_p4.php` (88 checks) and
+`storefront_outage_test.mjs` (12 checks, node):
+P1 catalogue-preserving upgrades (dealer + listing + coupon + price/stock
+edit + orders + paid ledger survive two upgrade runs), P2 outage-safe
+checkout (no demo fallback in production, basket kept, exactly one server
+order on recovery), P3 per-dealer tracking (two dealers, different AWBs on
+the same order, AWB correction leaves the other parcel intact), P4 atomic
+payouts (two simultaneous pays → one outcome, retry no-ops) and the
+payment-vs-expiry race (one winner, consistent order/payment/stock, no
+double restore, late payments recorded + flagged for refund), plus the
+v9 catalogue (10,327 listings with photo/price/stock/OEM-OES/warranty/
+fitment), the complete Indian car DB and the OEM VIN/chassis decoder.
+
 ```bash
 export SH_TEST_DB_HOST=localhost SH_TEST_DB_PORT=3306
 export SH_TEST_DB_USER=YOURUSER SH_TEST_DB_PASS=YOURPASS
 php private/tests/staging_mysql_refund_payout.php          # SH_TEST_DB_NAME=fixit_staging_test
 SH_TEST_DB_NAME=fixit_razorpay_test SH_TEST_PORT=8801 php private/tests/razorpay_testmode.php
 GH_TOKEN=... SH_TEST_DB_NAME=fixit_upgrade_test SH_TEST_PORT=8802 php private/tests/upgrade_v7_to_v8.php
+SH_TEST_DB_NAME=fixit_staging_p14 SH_TEST_PORT=8821 php private/tests/staging_mysql_p1_p4.php
+node private/tests/storefront_outage_test.mjs              # P2 unit test (needs node 18+)
 ```
-Exit code 0 = accepted. (Needs PHP with pdo_mysql + curl, and mysqldump for
-the upgrade suite.)
+Exit code 0 = accepted. (Needs PHP with pdo_mysql + curl, mysqldump for the
+upgrade suite, node for the P2 unit test.)
 
 ## Step 6 — SSL
 
@@ -484,6 +506,73 @@ No new dashboards: v7 tightens the rules the existing screens run on.
   records, finance confirms against a reference, second-device customer view,
   permission denials, gateway-down policy): 59/59; full regression: API 88/88,
   139/139, 131/131; UI 54/54, 64/64, 63/63; storefront 12/12; smoke 15/15.
+
+## What's new in v9 (P1–P4 production fixes + the big catalogue)
+
+- **P1 — catalogue-preserving upgrades.** `seed.php` now defaults to a pure
+  schema upgrade (v2…v9) that deletes NOTHING: dealer-created listings,
+  price/stock edits, coupons, orders, shipments, payouts and commission
+  balances survive every run. The old wipe-and-reload behaviour moved behind
+  `php seed.php demo`, and the new `php seed.php catalog` regenerates the
+  large catalogue touching only its own id range (P1001+). Both demo loaders
+  refuse once `config.php` has `'demo' => false`. Verified: dealer + listing
+  + coupon + price/stock edit + delivered order + PAID payout + ledger all
+  identical after two consecutive upgrade runs.
+- **P2 — safe checkout during an outage.** The storefront no longer falls
+  back to demo checkout when the API is expected but unreachable (the old
+  `if (!SH.on) return origPlace()` created a fake local order the server
+  never saw). With the API down the buyer sees a clear "service unreachable —
+  your basket is saved" message and keeps everything; every checkout attempt
+  re-tries hydration, so the same button places exactly ONE server order the
+  moment service returns, and the confirmation screen appears only after the
+  order is saved. Demo behaviour is preserved on pure static hosting
+  (github.io). Verified by `storefront_outage_test.mjs` (12 checks, node) +
+  e2e in the staging suite.
+- **P3 — per-dealer tracking.** `dealer/order_action ship` now writes the
+  courier + AWB on the dealer's OWN `order_shipments` row (v8 dispatch state
+  machine honoured, AWB corrections allowed while the parcel is in transit)
+  instead of the shared `orders.courier/tracking_no` columns — two dealers in
+  one order each keep their own tracking, and a correction by one never
+  touches the other's parcel. Dealer order lists show the dealer's own
+  tracking; admin dispatch queue and the customer order view show every
+  parcel. The shared columns are no longer written by dealer ships.
+- **P4 — simultaneous finance and stock updates.**
+  * Payout completion (`admin/payout_action pay`) is one transaction with a
+    row lock and a conditional claim on `status='processing'`: the payouts
+    UPDATE and the commission_ledger UPDATE succeed or fail together, and two
+    simultaneous pays produce exactly one outcome (the loser gets 409; a
+    retry after success is a clean no-op — one audit entry, one notification,
+    no double ledger flip).
+  * Payment confirmation (pay/verify, pay/webhook and the demo simulator)
+    goes through the new atomic `order_payment_claim()`; the cron expiry job
+    claims the same row with a conditional UPDATE. A payment arriving during
+    expiry leaves order, payment and stock consistent with exactly one
+    winner — a late captured payment is recorded (`payment_after_cancel`
+    event + `paid` status) and flagged high-severity to finance for refund,
+    never re-confirmed; stock is never restored or reserved twice.
+- **9,999+ parts catalogue.** `php seed.php catalog` deterministically
+  generates 10,200 listings on top of the 127 curated ones — **10,327 parts**,
+  each with a photograph (category image pool), ₹ price band, stock, OEM +
+  OES references, warranty wording and fitment matched to specific Indian car
+  models (~19,800 dealer offers, ~42,000 fitment rows, ~7,550 model-matched +
+  ~2,780 universal parts).
+- **Complete Indian car DB.** 29 brands / 300+ models with year ranges, fuel
+  types (Petrol / Diesel / CNG / Electric / Hybrid) and trim variants — every
+  brand from Maruti Suzuki to Citroën, current models plus the 1990s–2010s
+  fleet people actually buy spares for.
+- **VIN / chassis decoder (beta, OEM-based).** `POST /api/vin/decode` maps
+  the chassis WMI prefix to the brand (verified against the public SAE/WMI
+  list: MA3 Maruti Suzuki, MAT Tata, MA1 Mahindra, MAL Hyundai, MZB Kia,
+  MBJ Toyota, MAK Honda, MEE Renault, MZ7 MG, MEX VW/Skoda, MDH Nissan,
+  MCA Jeep, MAJ Ford, MAH Fiat, MA6/MCB GM India…) and the standard
+  position-10 year code, then offers the brand's models of that year as
+  one-tap candidates with live parts counts; picking a model activates the
+  exact-fit catalogue. Patterns live in the `vin_patterns` table (seeded from
+  `private/vin_db.php`, admin-extensible, never deleted) and the storefront
+  uses the server decoder in live mode.
+- **Verified** — v8 suite re-run on the v9 codebase: **170/170**; v7→v8
+  upgrade + backup/restore suite: **24/24**; new P1–P4 + v9 staging suite:
+  **88/88** (+12 node checks). Run records in `private/tests/results/`.
 
 ## Daily operations (Dealer portal v4)
 
